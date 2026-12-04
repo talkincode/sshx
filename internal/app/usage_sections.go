@@ -30,6 +30,8 @@ Usage:
   sshx inspect -h=<host> <capability> [options]   # Run one structured host inspection
   sshx sql -h=<host> --db=<name> [options] "SQL"  # Guarded SQL via remote psql/sqlite3
   sshx ros -h=<host> [options] <cmd...>           # MikroTik RouterOS over SSH
+  sshx docker push -h=<host> IMAGE:TAG             # Stream a local Docker image over SSH
+  sshx docker deploy -h=<host> IMAGE:TAG --compose=PATH --service=NAME
   sshx apply -h=<host> --path=<remote> --from=<local>  # Guarded remote file apply
   sshx text -h=<host> --path=<remote> [options]   # Bounded remote text/log dissection
   sshx login <name> [--sudo]                      # Human interactive login (TTY required)
@@ -498,6 +500,31 @@ MikroTik RouterOS (ROS) over SSH:
     --cleanup               Delete temporary remote files after workflow
     --compact               Use compact export for export download
     --name=NAME             Custom backup file name
+`
+
+const usageDocker = `
+Docker Image Push and Compose Deploy:
+  sshx docker push -h=<host> IMAGE:TAG [options]
+  sshx docker deploy -h=<host> IMAGE:TAG --compose=/absolute/compose.yaml --service=NAME [options]
+
+  Select one tagged, single-platform image in the local Docker store. The
+  Linux target must have Docker access and a matching platform. A verified
+  image already present on the target skips the transfer. A conflicting
+  destination tag fails without replacing the tag.
+
+  --compression=none|gzip  SSH stream encoding (default none)
+  --image-id=SHA256        Require the given image config ID and allow plan binding
+  --sudo                   Run remote Docker commands through noninteractive sudo
+  --compose=PATH           Absolute path to an existing remote Compose file
+  --service=NAME           Update only this service in that project
+  --image-var=NAME         Set IMAGE or an uppercase *_IMAGE for this Compose invocation
+  --wait-timeout=DURATION  Compose readiness wait in whole seconds (default 60s)
+
+  The service's rendered image reference must match IMAGE:TAG. Compose
+  uses the loaded image without building or pulling. The result verifies the
+  running containers' image IDs and distinguishes healthy from running.
+  A dry-run lists planned inputs without launching Docker or connecting.
+  See docker.outcome in --json for the stage evidence, bytes and timings.
 `
 
 const usageApply = `

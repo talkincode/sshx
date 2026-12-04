@@ -186,6 +186,17 @@ type Config struct {
 	MaxPayloadBytes int
 	SSHPasswordKey  string
 
+	// Docker image push and Compose deployment fields (Mode == "docker").
+	DockerAction   string
+	DockerImage    string
+	DockerImageID  string
+	DockerCompose  string
+	DockerService  string
+	DockerImageVar string
+	DockerCompress string
+	DockerWait     time.Duration
+	DockerUseSudo  bool
+
 	// Guarded SQL execution fields (Mode == "sql").
 	SQLStatement string
 	// SQLStatementFile is a local file holding the statement, used when no

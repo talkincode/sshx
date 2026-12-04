@@ -91,6 +91,8 @@ type dryRunPlan struct {
 
 	Notes []string `json:"notes,omitempty"`
 
+	Docker *dockerOperation `json:"docker,omitempty"`
+
 	// SQL is the guarded-SQL local plan (Mode == "sql").
 	SQL *sqlDryRunPlan `json:"sql,omitempty"`
 	// Apply is the guarded file-apply local plan (Mode == "apply").
@@ -304,6 +306,9 @@ func fillDryRunAction(config *sshclient.Config, plan *dryRunPlan) {
 		plan.Action = "apply"
 		plan.LocalPath = config.LocalPath
 		plan.RemotePath = config.RemotePath
+	case "docker":
+		plan.Action = dockerAction(config)
+		plan.Docker = newDockerOperation(config)
 	case "text":
 		plan.Action = "text"
 		plan.RemotePath = config.RemotePath
@@ -328,7 +333,7 @@ func fillDryRunHost(config *sshclient.Config, plan *dryRunPlan) {
 		plan.HostInput = config.Host
 	}
 
-	if config.Mode == "ssh" || config.Mode == "sftp" || config.Mode == "inspect" || config.Mode == "sql" || config.Mode == "apply" || config.Mode == "text" || config.Mode == "login" {
+	if config.Mode != "transfer" && config.Mode != "host" && modeUsesSSHConnection(config) {
 		resolveDryRunSSHHost(config, plan)
 		return
 	}
@@ -384,7 +389,7 @@ func resolveDryRunSSHHost(config *sshclient.Config, plan *dryRunPlan) {
 			config.Port = hostConfig.Port
 		}
 	}
-	if config.User == "" || config.User == sshclient.DefaultSSHUser {
+	if !config.UserSet && (config.User == "" || config.User == sshclient.DefaultSSHUser) {
 		if hostConfig.User != "" {
 			config.User = hostConfig.User
 		}
@@ -524,6 +529,9 @@ func fillDryRunSudo(config *sshclient.Config, plan *dryRunPlan) {
 	if config.Mode == "apply" {
 		plan.UsesSudo = config.ApplyUseSudo
 		plan.SudoKey = config.SudoKey
+	}
+	if config.Mode == "docker" {
+		plan.UsesSudo = config.DockerUseSudo
 	}
 	if config.Mode == "sql" {
 		plan.UsesSudo = config.SQLUseSudo
@@ -703,6 +711,14 @@ func fillDryRunValidation(config *sshclient.Config, plan *dryRunPlan) {
 	if config.Mode == "login" {
 		fillDryRunLogin(config, plan)
 	}
+	if config.Mode == "docker" && plan.Valid {
+		if err := validateDockerConfig(config); err != nil {
+			plan.ConfigCheck = dryRunStatus{Status: "error", ErrorKind: "config", Message: err.Error()}
+			plan.Valid = false
+		} else {
+			plan.SafetyCheck = dryRunStatus{Status: "passed"}
+		}
+	}
 }
 
 func fillDryRunLogin(config *sshclient.Config, plan *dryRunPlan) {
@@ -776,6 +792,11 @@ func fillDryRunEffects(config *sshclient.Config, plan *dryRunPlan) {
 		plan.WouldConnect = canProceed
 		plan.WouldExecute = canProceed
 		plan.WouldReadSecret = canProceed && config.SSHPasswordKey != ""
+		plan.WouldMutateRemote = canProceed
+	case "docker":
+		plan.WouldConnect = canProceed
+		plan.WouldExecute = canProceed
+		plan.WouldReadSecret = canProceed && (config.SSHPasswordKey != "" || plan.UsesSudo && config.SudoKey != "")
 		plan.WouldMutateRemote = canProceed
 	case "text":
 		plan.WouldConnect = canProceed
@@ -1011,7 +1032,7 @@ func fillDryRunText(config *sshclient.Config, plan *dryRunPlan) {
 }
 
 func modeUsesSSHConnection(config *sshclient.Config) bool {
-	if config.Mode == "ssh" || config.Mode == "sftp" || config.Mode == "transfer" || config.Mode == "inspect" || config.Mode == "sql" || config.Mode == "apply" || config.Mode == "text" || config.Mode == "login" {
+	if remoteOperation(config) || config.Mode == "login" {
 		return true
 	}
 	return config.Mode == "host" && (config.HostAction == "test" || config.HostAction == "test-all")
@@ -1031,6 +1052,12 @@ func printDryRunPlan(plan dryRunPlan) {
 	fmt.Printf("Mode: %s\n", plan.Mode)
 	if plan.Action != "" {
 		fmt.Printf("Action: %s\n", plan.Action)
+	}
+	if plan.Docker != nil {
+		fmt.Printf("Image: %s\n", plan.Docker.Image)
+		if plan.Docker.ComposeFile != "" {
+			fmt.Printf("Compose: %s (%s)\n", plan.Docker.ComposeFile, plan.Docker.Service)
+		}
 	}
 	if plan.HostInput != "" {
 		fmt.Printf("Host: %s", plan.HostInput)

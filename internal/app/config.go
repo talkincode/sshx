@@ -371,6 +371,10 @@ func ParseArgs(args []string) *sshclient.Config {
 		case "apply":
 			parseApplyArgs(config, verbArgs)
 			return config
+		case "docker":
+			config.JSONOutput = jsonOutput
+			parseDockerArgs(config, verbArgs)
+			return config
 		case "text":
 			parseTextArgs(config, verbArgs)
 			return config

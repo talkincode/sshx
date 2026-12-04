@@ -114,6 +114,17 @@ func runFakeCommand(ch ssh.Channel, command string) uint32 {
 	case "exit7":
 		writeAll(ch, "partial\n")
 		return 7
+	case "exit-after-byte", "sudo -S -p '' exit-after-byte":
+		reader := bufio.NewReader(ch)
+		if strings.HasPrefix(command, "sudo ") {
+			if _, err := reader.ReadString('\n'); err != nil {
+				return 6
+			}
+		}
+		if _, err := reader.ReadByte(); err != nil {
+			return 6
+		}
+		return 0
 	case "bothstreams":
 		writeAll(ch, "to-out\n")
 		writeAll(ch.Stderr(), "to-err\n")

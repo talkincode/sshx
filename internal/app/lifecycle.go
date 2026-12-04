@@ -88,6 +88,11 @@ func reportPlanFailure(config *sshclient.Config, audit *auditRecorder, err error
 		}
 		failure.ExitCode, failure.ErrorKind, failure.Error = -1, kind, redactError(err)
 		value = failure
+	case "docker":
+		result["action"] = dockerAction(config)
+		result["docker"] = newDockerOperation(config)
+		result["executed"] = false
+		result["change_state"] = "unchanged"
 	case "inspect":
 		result["capability"] = config.InspectCapability
 	case "text":

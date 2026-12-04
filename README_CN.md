@@ -335,6 +335,31 @@ sshx -h=prod-web --json "systemctl is-active nginx"
 `timeout`、`auth`、`host_key`、`connect`、`blocked`、`exit_missing`、`config`、`error`
 之一），因此始终可以与"远程命令恰好退出 255"区分开来。
 
+### 直传 Docker 镜像并部署 Compose 服务
+
+```bash
+sshx docker push -h=prod-web myapp:git-a1b2c3d --json
+sshx docker deploy -h=prod-web myapp:git-a1b2c3d \
+  --compose=/srv/myapp/compose.yaml --service=api --json
+```
+
+先将单平台镜像构建或拉取到本机 Docker。目标主机需要匹配镜像架构
+（Linux amd64 或 arm64），SSH 用户需要有 Docker 权限，也可以用 `--sudo` 走已有提权执行路径。
+SSH 直接传镜像流，慢链路可选 `--compression=gzip`。目标机已有相同镜像
+时跳过传输。建议使用独立的版本标签，标签指向另一个镜像时会报冲突。
+
+部署使用远端已有的 Compose 项目，目标服务解析出的镜像引用须与命令指定的一致。
+如果服务配置使用 `${APP_IMAGE}`，可用 `--image-var=APP_IMAGE` 为本次执行赋值。
+后续独立运行 Compose 时，需要使用同一版本配置。命令只更新选定服务并校验
+容器实际使用的镜像。有健康检查且通过时报告 `healthy`，无健康检查时报告
+`running`。
+
+`--dry-run --json` 可以查看计划，预览不调用 Docker。若要绑定已审阅的计划，
+用 `--image-id=sha256:…` 指定 `docker.outcome.image_id` 所示的镜像配置摘要，
+再传入 `--expect-plan`。计划绑定远端 Compose 路径和服务名，远端文件内容由项目管理。
+传输字节、阶段耗时和部署状态见 `docker.outcome`。执行中断后先核对远端镜像和
+容器状态，再决定是否重试。向同一目标标签发布或部署到同一 Compose 项目时，应串行执行。
+
 ### 规范契约 `sshx run`
 
 严格别名、复杂脚本和有界多主机执行请优先使用：
