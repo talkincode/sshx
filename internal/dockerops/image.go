@@ -165,7 +165,7 @@ func Prepare(ctx context.Context, ref string) (Image, error) {
 	if err := ValidateReference(ref); err != nil {
 		return Image{}, err
 	}
-	output, err := exec.CommandContext(ctx, "docker", "image", "inspect", "--format", sourceFormat, ref).Output() //nolint:gosec // the reference was syntax-checked and is one argument
+	output, err := exec.CommandContext(ctx, "docker", "image", "inspect", "--format", sourceFormat, ref).Output() // #nosec G204 -- fixed executable and subcommand with one validated Docker reference argument.
 	if err != nil {
 		if ctx.Err() != nil {
 			return Image{}, fmt.Errorf("inspect local Docker image %s: %w", ref, ctx.Err())

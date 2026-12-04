@@ -17,7 +17,7 @@ func (o *operation) streamImage(ctx context.Context) error {
 	defer func() { _ = reader.Close() }() //nolint:errcheck // io.PipeReader.Close always returns nil
 	producer := make(chan error, 1)
 	go func() {
-		cmd := exec.CommandContext(ctx, "docker", "image", "save", o.image.SourceID) //nolint:gosec // SourceID is validated as a sha256 digest
+		cmd := exec.CommandContext(ctx, "docker", "image", "save", o.image.SourceID) // #nosec G204 -- fixed executable and subcommand with a validated SHA-256 image ID.
 		cmd.Stdout = writer
 		var archive *gzip.Writer
 		if o.opts.Compression == "gzip" {
