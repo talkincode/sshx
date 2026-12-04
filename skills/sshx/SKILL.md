@@ -374,9 +374,10 @@ compression helps on the transfer link.
 For a push, require `success=true` and `docker.outcome.image_verified=true`.
 For a deployment, also require `docker.outcome.deploy_verified=true`.
 Report `docker.outcome.image_id`, `docker.outcome.bytes_sent`, and the service's
-`docker.outcome.health`. `healthy` means its Docker healthcheck passed.
-`running` means the service has no healthcheck. If application readiness is
-required in that case, verify the service's own readiness endpoint.
+`docker.outcome.health`. `healthy` means all selected containers passed their
+Docker healthchecks. `running` means all selected containers are running and
+at least one lacks a healthcheck. Use the service's own readiness probe when
+application readiness is required in that case.
 
 On failure read `phase`, `completion`, `error_kind`, and `docker.outcome`.
 For `partial` or `unknown` completion, inspect the remote tag and Compose
