@@ -1,6 +1,6 @@
 ---
 name: sshx
-description: Operate remote servers with the `sshx` CLI — inspect hosts, dissect remote logs with `sshx text`, run commands over SSH, transfer files over SFTP, apply a single remote file, manage named hosts, store SSH/sudo passwords in the OS keyring or local vault, and run guarded SQL. Use when the user wants structured host discovery, log/exception triage, remote command execution, safe config file changes, upload/download, host management, or safe production database changes. Prefer `--json`. Do not wrap grep/journalctl in `sshx run` when `sshx text` fits.
+description: Operate remote hosts with sshx for host discovery, log triage, remote commands, SFTP, verified file updates, SSH credentials, and guarded SQL. Use sshx docker push to send a local Docker image over SSH and sshx docker deploy to deploy an existing Compose service. Prefer `--json`; use `sshx text` for remote log searches.
 ---
 
 # sshx
@@ -22,6 +22,7 @@ session-bound nested SSH (ProxyJump-style) and die with the process.
   bash, so `set -o pipefail` works); `--shell=sh|bash|zsh|dash|ksh|ash` overrides it.
 - Fan out one action to a bounded host set with `--group` / `--tag` / `--targets`.
 - Upload/download a file or list/make/remove remote paths over SFTP.
+- [Push a local Docker image or deploy one existing Compose service](#docker-image-push-and-compose-deployment).
 - Replace one remote regular file with `sshx apply` (hash precondition, backup, atomic write).
 - Manage frequently used hosts by short name (`~/.sshx/settings.json`).
 - Store SSH or sudo passwords in the OS keyring, or in an explicit write-only local vault on headless hosts.
@@ -122,7 +123,7 @@ best-effort, not a guarantee that arbitrary output is safe to publish.
 
 ## Golden rule for agents: prefer `sshx run` + `--json`/`--jsonl`
 
-For any non-interactive/programmatic use, prefer the canonical run contract:
+For generic non-interactive commands and scripts, prefer the canonical run contract:
 
 ```bash
 sshx run --target=prod-web --json -- "systemctl is-active nginx"
@@ -322,6 +323,66 @@ Check what a host is set to use, and that the secret exists, before relying on i
 sshx --host-list                 # shows each host's Password Key
 sshx --password-check=server-A   # verify the keyring entry exists
 ```
+
+## Docker image push and Compose deployment
+
+Use sshx v0.22.0 or later. Build or pull a single-platform image into the
+local Docker store before deployment. Use a distinct version tag, such as
+a Git commit tag, and match the Linux target's architecture (`amd64` or
+`arm64`). The SSH user needs access to the remote Docker daemon. Use the
+existing `--sudo` path when the host's Docker access requires it.
+
+- `sshx docker push` imports and verifies the image. Use it to stage an image
+  without starting a service. A verified image already present on the remote
+  daemon skips byte transfer. If a version tag conflicts, use a new tag.
+- `sshx docker deploy` also updates one named service in an existing remote
+  Compose project and verifies the running containers. Compose uses the
+  imported image. Run `deploy` directly when the request includes both steps.
+
+### Example on appserver
+
+Replace the example image tag, remote Compose path, and service name with the
+requested deployment values. This example assumes the existing remote file
+`/opt/myapp/compose.yaml` defines `api` with its image set through `APP_IMAGE`.
+
+```yaml
+services:
+  api:
+    image: ${APP_IMAGE:?set APP_IMAGE}
+```
+
+To stage the image for a later release, run the push command.
+
+```bash
+sshx docker push -h=appserver myapp:git-a1b2c3d --json
+```
+
+To push and deploy the service in one operation, run the deploy command.
+
+```bash
+sshx docker deploy -h=appserver myapp:git-a1b2c3d \
+  --compose=/opt/myapp/compose.yaml --service=api --image-var=APP_IMAGE \
+  --wait-timeout=60s --json
+```
+
+Add `--dry-run` for a local preview. `--image-var` supplies the variable for
+this invocation. Keep future Compose runs on the same tag through the
+project's version configuration. When the existing service already resolves
+to the requested tag, omit `--image-var`. Use `--compression=gzip` when
+compression helps on the transfer link.
+
+For a push, require `success=true` and `docker.outcome.image_verified=true`.
+For a deployment, also require `docker.outcome.deploy_verified=true`.
+Report `docker.outcome.image_id`, `docker.outcome.bytes_sent`, and the service's
+`docker.outcome.health`. `healthy` means its Docker healthcheck passed.
+`running` means the service has no healthcheck. If application readiness is
+required in that case, verify the service's own readiness endpoint.
+
+On failure read `phase`, `completion`, `error_kind`, and `docker.outcome`.
+For `partial` or `unknown` completion, inspect the remote tag and Compose
+containers before retrying. Serialize operations targeting the same version
+tag or Compose project on one host. Read `audit_status` separately from
+success and use `execution_id` to locate the audit record.
 
 ## Safety checks (block destructive commands)
 
