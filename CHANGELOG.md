@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-04
+
+### Added
+
+- `sshx docker push` streams a local Docker image directly over SSH, checks the
+  destination image ID, and skips images already present. `sshx docker deploy`
+  also updates a selected Compose service and verifies its image and readiness.
+
 ## [0.21.0] - 2026-11-25
 
 ### Security
@@ -932,7 +940,8 @@ diagnostics).
 - CI/CD workflow and automated release process
 - Tag creation script
 
-[Unreleased]: https://github.com/talkincode/sshx/compare/v0.21.0...HEAD
+[Unreleased]: https://github.com/talkincode/sshx/compare/v0.22.0...HEAD
+[0.22.0]: https://github.com/talkincode/sshx/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/talkincode/sshx/compare/v0.20.1...v0.21.0
 [0.20.1]: https://github.com/talkincode/sshx/compare/v0.20.0...v0.20.1
 [0.20.0]: https://github.com/talkincode/sshx/compare/v0.19.1...v0.20.0

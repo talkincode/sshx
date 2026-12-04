@@ -70,10 +70,11 @@ type auditEvent struct {
 	Hops               []auditHop `json:"hops,omitempty"`
 	HopsClosed         *bool      `json:"hops_closed,omitempty"`
 
-	Command    string `json:"command,omitempty"`
-	SftpAction string `json:"sftp_action,omitempty"`
-	LocalPath  string `json:"local_path,omitempty"`
-	RemotePath string `json:"remote_path,omitempty"`
+	Docker     *dockerOperation `json:"docker,omitempty"`
+	Command    string           `json:"command,omitempty"`
+	SftpAction string           `json:"sftp_action,omitempty"`
+	LocalPath  string           `json:"local_path,omitempty"`
+	RemotePath string           `json:"remote_path,omitempty"`
 
 	TransferSource    string `json:"transfer_source,omitempty"`
 	TransferDest      string `json:"transfer_destination,omitempty"`
@@ -519,6 +520,12 @@ func (r *auditRecorder) refresh(config *sshclient.Config) {
 	r.event.SQLHost = config.SQLHost
 	r.event.SQLPort = config.SQLPort
 	r.event.UsesSudo = sshclient.CommandUsesSudo(config.Command)
+	if config.Mode == "docker" {
+		r.event.UsesSudo = config.DockerUseSudo
+		if r.event.Docker == nil {
+			r.event.Docker = newDockerOperation(config)
+		}
+	}
 	if config.Mode == "apply" {
 		r.event.UsesSudo = config.ApplyUseSudo
 	}
@@ -736,6 +743,8 @@ func auditAction(config *sshclient.Config) string {
 		return "sql"
 	case "apply":
 		return "apply"
+	case "docker":
+		return dockerAction(config)
 	case "text":
 		return "text"
 	case "login":
@@ -776,6 +785,8 @@ func auditWouldReadSecret(config *sshclient.Config) bool {
 		return config.SQLPasswordKey != "" || config.SQLCredFrom != "" || (config.SQLUseSudo && config.SudoKey != "")
 	case "apply":
 		return config.ApplyUseSudo && config.SudoKey != ""
+	case "docker":
+		return config.DockerUseSudo && config.SudoKey != ""
 	case "text":
 		return config.TextUseSudo && config.SudoKey != ""
 	case "login":
@@ -815,7 +826,7 @@ func auditWouldMutateRemote(config *sshclient.Config) bool {
 		// Conservative: refined by the sql handler once the statement class
 		// is known (reads do not mutate).
 		return true
-	case "apply":
+	case "apply", "docker":
 		return true
 	case "login":
 		return true

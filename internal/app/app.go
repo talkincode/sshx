@@ -231,6 +231,10 @@ func RunContext(ctx context.Context, args []string) (err error) {
 		return HandleApply(config, audit)
 	}
 
+	if config.Mode == "docker" {
+		return HandleDocker(config, audit)
+	}
+
 	if config.Mode == "text" {
 		if config.Timeout == 0 {
 			config.Timeout = 30 * time.Second

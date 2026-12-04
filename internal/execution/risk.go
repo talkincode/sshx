@@ -45,8 +45,11 @@ func ClassifyRisk(action, command string, sudo bool) (Risk, Effects) {
 	case "download":
 		e.LocalWrite = true
 	case "list", "ls", "host-list", "text":
-	case "upload", "mkdir", "transfer", "apply":
+	case "upload", "mkdir", "transfer", "apply", "docker-push":
 		e.RemoteWrite = true
+	case "docker-deploy":
+		// Compose can run hooks and apply configuration from the remote project.
+		e.RemoteWrite, e.Unknown = true, true
 	case "remove", "rm":
 		e.RemoteWrite, e.Destructive = true, true
 	case "command":

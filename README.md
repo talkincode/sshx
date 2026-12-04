@@ -349,6 +349,37 @@ On an `sshx`-level failure the object has `exit_code: -1` and a non-empty
 `exit_missing`, `config`, `error`), so it is always distinguishable from a
 remote command that happens to exit `255`.
 
+### Stream Docker images and deploy a Compose service
+
+```bash
+sshx docker push -h=prod-web myapp:git-a1b2c3d --json
+sshx docker deploy -h=prod-web myapp:git-a1b2c3d \
+  --compose=/srv/myapp/compose.yaml --service=api --json
+```
+
+Build or pull the single-platform image into your local Docker store first.
+The target must match the image platform (Linux amd64 or arm64) and allow
+the SSH user to use Docker. Add `--sudo` to use the existing privileged execution path.
+Images are sent as a stream, with optional `--compression=gzip`. A target
+that already has the image skips the transfer. Use a version-specific tag
+because a tag pointing to a different image causes the operation to stop.
+
+Deploy uses the existing remote Compose project. The selected service must
+resolve to the supplied image. If the service uses a variable such as
+`${APP_IMAGE}`, use `--image-var=APP_IMAGE` to set it for the invocation.
+Keep the project's version configuration in sync for future Compose runs.
+The command updates only that service using the loaded image. It confirms the
+image ID of the running containers and reports `healthy` for services with a
+passing healthcheck or `running` when there is no healthcheck.
+
+Use `--dry-run --json` to preview the operation without invoking Docker.
+To bind a reviewed plan, pass `--image-id=sha256:…` with the image config ID
+returned in `docker.outcome.image_id` with `--expect-plan`. The plan binds
+the remote Compose path and service. It does not pin the remote file contents.
+Transfer and deploy evidence appears in `docker.outcome`. After an interrupted run, check the tag and running
+containers before retrying. Serialize publishers for the same destination
+tag and deployments to the same Compose project.
+
 ### Canonical `sshx run` contract
 
 Prefer `sshx run` for strict aliases, complex scripts, and bounded multi-host

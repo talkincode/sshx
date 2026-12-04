@@ -29,6 +29,10 @@ type sudoExchange struct {
 }
 
 func (c *SSHClient) executeSudo(command string, payload io.Reader, capture bool) (ExecResult, error) {
+	return c.executeSudoInput(command, payload, capture, nil)
+}
+
+func (c *SSHClient) executeSudoInput(command string, payload io.Reader, capture bool, stream *commandStream) (ExecResult, error) {
 	password := c.config.SudoPassword
 	if strings.ContainsAny(password, "\x00\r\n") {
 		return ExecResult{ExitCode: -1}, boundaryError("auth", "prepare sudo", fmt.Errorf("sudo password must be a single line"))
@@ -43,7 +47,7 @@ func (c *SSHClient) executeSudo(command string, payload io.Reader, capture bool)
 	if err != nil {
 		return ExecResult{ExitCode: -1}, boundaryError("config", "prepare sudo", err)
 	}
-	return c.executeSession(wrapped, nil, capture, false, auth)
+	return c.executeSession(wrapped, nil, capture, false, auth, stream)
 }
 
 func (s *sudoExchange) failure(err error) {
@@ -59,7 +63,7 @@ func (s *sudoExchange) result() (bool, error) {
 	defer s.mu.Unlock()
 	return s.childReady, s.err
 }
-func (s *sudoExchange) start(w io.WriteCloser) {
+func (s *sudoExchange) start(w io.WriteCloser, stream *commandStream) {
 	go func() {
 		defer close(s.done)
 		defer func() { _ = w.Close() }() //nolint:errcheck // EOF is best-effort after send/abort
@@ -105,7 +109,9 @@ func (s *sudoExchange) start(w io.WriteCloser) {
 					continue
 				}
 				timer.Stop()
-				if s.payload != nil {
+				if stream != nil {
+					stream.send(w)
+				} else if s.payload != nil {
 					if _, err := io.Copy(w, s.payload); err != nil {
 						s.failure(fmt.Errorf("send sudo payload: %w", err))
 					}

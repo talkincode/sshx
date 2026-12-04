@@ -89,10 +89,10 @@ func (c *SSHClient) RunSudoCommandWithInput(command string, stdin []byte) (ExecR
 }
 
 func (c *SSHClient) execute(command string, stdin io.Reader, capture, pty bool) (ExecResult, error) {
-	return c.executeSession(command, stdin, capture, pty, nil)
+	return c.executeSession(command, stdin, capture, pty, nil, nil)
 }
 
-func (c *SSHClient) executeSession(command string, stdin io.Reader, capture, pty bool, auth *sudoExchange) (ExecResult, error) {
+func (c *SSHClient) executeSession(command string, stdin io.Reader, capture, pty bool, auth *sudoExchange, stream *commandStream) (ExecResult, error) {
 	result := ExecResult{ExitCode: -1}
 	conn, err := c.sshConnection()
 	if err != nil {
@@ -103,26 +103,34 @@ func (c *SSHClient) executeSession(command string, stdin io.Reader, capture, pty
 		return result, c.transportError("connect", "create session", err)
 	}
 	defer func() { _ = session.Close() }() //nolint:errcheck // best-effort session teardown
+	var streamInput io.WriteCloser
 	var finishAuth func()
-	if auth == nil {
+	if auth == nil && stream == nil {
 		session.Stdin = stdin
 	} else {
 		input, pipeErr := session.StdinPipe()
 		if pipeErr != nil {
 			return result, pipeErr
 		}
-		auth.start(input)
-		stopped := false
-		finishAuth = func() {
-			if stopped {
-				return
+		if auth == nil {
+			streamInput = input
+		} else {
+			auth.start(input, stream)
+			stopped := false
+			finishAuth = func() {
+				if stopped {
+					return
+				}
+				stopped = true
+				close(auth.stop)
+				if stream != nil {
+					stream.stop()
+				}
+				_ = session.Close() //nolint:errcheck // unblock the sender; only it owns stdin CloseWrite
+				<-auth.done
 			}
-			stopped = true
-			close(auth.stop)
-			_ = session.Close() //nolint:errcheck // unblock the sender; only it owns stdin CloseWrite
-			<-auth.done
+			defer finishAuth()
 		}
-		defer finishAuth()
 	}
 	if pty {
 		modes := ssh.TerminalModes{ssh.ECHO: 0, ssh.TTY_OP_ISPEED: 14400, ssh.TTY_OP_OSPEED: 14400}
@@ -165,7 +173,20 @@ func (c *SSHClient) executeSession(command string, stdin io.Reader, capture, pty
 		err = session.Start(command)
 		if err == nil {
 			result.Started = true
+			var streamDone chan struct{}
+			if streamInput != nil {
+				streamDone = make(chan struct{})
+				go func() {
+					defer close(streamDone)
+					defer func() { _ = streamInput.Close() }() //nolint:errcheck // sender owns SSH EOF
+					stream.send(streamInput)
+				}()
+			}
 			err = session.Wait()
+			if streamDone != nil {
+				stream.stop()
+				<-streamDone
+			}
 			var exit *ssh.ExitError
 			result.ExitObserved = err == nil || errors.As(err, &exit)
 			if err == nil {
@@ -213,6 +234,11 @@ func (c *SSHClient) executeSession(command string, stdin io.Reader, capture, pty
 			cause = errors.Join(ErrCommandTimeout, cause)
 		}
 		return result, boundaryError("remote_io", "execute command", cause)
+	}
+	if stream != nil {
+		if streamErr := stream.result(result); streamErr != nil {
+			return result, streamErr
+		}
 	}
 	if err == nil {
 		result.ExitCode = 0
