@@ -11,8 +11,8 @@ reviewed against it.
   resident remote agents, orchestration, GUI/TUI, plaintext secrets, …) will
   not be accepted without a prior discussion issue. When in doubt, open an
   issue before writing code.
-- **Convergence test**: a new feature must remove an Agent judgment, not add a
-  command an Agent has to learn.
+- **Convergence test**: explain the recurring remote decision, failure or
+  verification step the feature handles and what evidence a caller receives.
 - **Security first**: never weaken host-key verification, secret-backend
   isolation (OS keyring or explicit local vault), safety-check, or audit
   semantics for convenience. Do not add plaintext secret files or silent

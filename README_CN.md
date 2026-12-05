@@ -335,7 +335,7 @@ sshx -h=prod-web --json "systemctl is-active nginx"
 `timeout`、`auth`、`host_key`、`connect`、`blocked`、`exit_missing`、`config`、`error`
 之一），因此始终可以与"远程命令恰好退出 255"区分开来。
 
-### 直传 Docker 镜像并部署 Compose 服务
+### 直传 Docker 镜像、部署和核验 Compose 服务
 
 ```bash
 sshx docker push -h=prod-web myapp:git-a1b2c3d --json
@@ -343,7 +343,7 @@ sshx docker deploy -h=prod-web myapp:git-a1b2c3d \
   --compose=/srv/myapp/compose.yaml --service=api --json
 ```
 
-先将单平台镜像构建或拉取到本机 Docker。目标主机需要匹配镜像架构
+push 或 deploy 前，先将单平台镜像构建或拉取到本机 Docker。目标主机需要匹配镜像架构
 （Linux amd64 或 arm64），SSH 用户需要有 Docker 权限，也可以用 `--sudo` 走已有提权执行路径。
 SSH 直接传镜像流，慢链路可选 `--compression=gzip`。目标机已有相同镜像
 时跳过传输。建议使用独立的版本标签，标签指向另一个镜像时会报冲突。
@@ -351,14 +351,24 @@ SSH 直接传镜像流，慢链路可选 `--compression=gzip`。目标机已有�
 部署使用远端已有的 Compose 项目，目标服务解析出的镜像引用须与命令指定的一致。
 如果服务配置使用 `${APP_IMAGE}`，可用 `--image-var=APP_IMAGE` 为本次执行赋值。
 后续独立运行 Compose 时，需要使用同一版本配置。命令只更新选定服务并校验
-容器实际使用的镜像。有健康检查且通过时报告 `healthy`，无健康检查时报告
-`running`。
+容器实际使用的镜像。所有容器都通过健康检查时报告 `healthy`，全部运行且至少
+一个未配置健康检查时报告 `running`。
 
 `--dry-run --json` 可以查看计划，预览不调用 Docker。若要绑定已审阅的计划，
 用 `--image-id=sha256:…` 指定 `docker.outcome.image_id` 所示的镜像配置摘要，
 再传入 `--expect-plan`。计划绑定远端 Compose 路径和服务名，远端文件内容由项目管理。
-传输字节、阶段耗时和部署状态见 `docker.outcome`。执行中断后先核对远端镜像和
-容器状态，再决定是否重试。向同一目标标签发布或部署到同一 Compose 项目时，应串行执行。
+传输字节、阶段耗时和部署状态见 `docker.outcome`。向同一目标标签发布或部署到同一 Compose 项目时，应串行执行。
+
+部署回执丢失或需要判断能否重试时，另起一次只读核验。将 `EXPECTED_IMAGE_ID` 设为构建或部署记录中预期的镜像配置摘要（`sha256:` 加 64 位小写十六进制字符）。本次核验只依赖远端的 Docker 和 Compose。
+
+```bash
+sshx docker verify -h=prod-web myapp:git-a1b2c3d --image-id="$EXPECTED_IMAGE_ID" \
+  --compose=/srv/myapp/compose.yaml --service=api --json
+```
+
+若部署时用了 `--image-var`，核验时传入同一选项，以便按相同 Compose 配置找到服务。`docker.outcome.runtime_image_status` 比较各容器的实际镜像和预期摘要。全部匹配且服务为 `healthy` 或 `running` 时，`deploy_verified` 为真。`application_readiness=not_probed` 表示业务就绪仍需调用方验证。
+
+`compose_image_status` 另行检查项目在去掉临时 `--image-var` 覆盖后解析出的镜像引用，可发现容器仍运行正确版本、项目配置却已指向别处的情况。本次核验单独写入审计，原部署保留当时记录的完成状态。三个 Docker 动作均通过 CLI 调用。
 
 ### 规范契约 `sshx run`
 
@@ -755,7 +765,7 @@ export SSHX_NO_AUDIT=true
 
 ### SSH 认证偏好设置
 
-- `sshx` 仍然会优先尝试 SSH 密钥认证；只有调用方已经通过 `SSH_PASSWORD` 等方式提供 SSH 登录密码时，服务器拒绝公钥后才会自动回退到“仅密码”重连。keyring 中的密码用于 sudo 自动填充，不会静默用于普通 SSH 登录。
+- `sshx` 优先尝试 SSH 密钥。密码回退可以使用 `SSH_PASSWORD`，也可用 `--ssh-password-key` / `ssh_password_key` 指定登录凭据。sudo 单独使用 `sudo_password_key`（兼容旧字段 `password_key`）。
 - 使用 `--no-key`（或 `--password-only`）即可在单次命令中禁用密钥认证；如果随后提供 `--key=<路径>`，会重新启用公钥登录。
 - 如果长期不需要公钥，可以设置环境变量 `SSH_DISABLE_KEY=true`，即便 `~/.sshx/settings.json` 中存在默认密钥路径也会被忽略。
 - 当密钥认证启用且未手动指定路径时，`sshx` 仍会自动加载 `~/.ssh/id_rsa`（或设置文件中的默认值），然后再按需回退到密码。

@@ -26,7 +26,7 @@
 
 Agent 操作远程主机时，真正的困难通常不在“能否建立 SSH 连接”，而在于如何稳定地回答以下问题：目标是哪台主机、使用什么身份、将执行什么、是否越过安全边界、执行是否成功、失败发生在哪一层、事后能否解释这次操作。`sshx` 应把这些重复且高风险的细节收敛为一个短命令和一份稳定结果。
 
-项目保持单二进制、跨平台、无远端驻留组件的形态。每次调用解析目标和约束，建立 SSH/SFTP 连接，执行一个明确动作，返回结果并退出；本地配置、系统 keyring、`known_hosts` 和审计记录共同构成执行所需的最小信任环境。
+sshx 以单个二进制交付。核心 SSH/SFTP 和机器输出契约覆盖 Linux、macOS 和 Windows。领域能力声明自己的依赖，例如推送 Docker 镜像需要本地 Docker CLI 和远端 Linux Docker 引擎，部署及独立核验还需要远端 Compose。每次远程调用拥有自己的连接，返回结果后释放。
 
 ```text
 Agent / 自动化 / 人类运维者
@@ -115,7 +115,7 @@ Agent / 自动化 / 人类运维者
 
 - **凭据与认证边界**
 
-  密码默认存放在系统 keyring；无桌面环境可显式启用加密本地保险库（`SSHX_SECRET_BACKEND=local-vault`，文件 `$SSHX_HOME/vault`）。保险库只写不读，执行时经 stdin 注入。默认优先 SSH key，只有显式提供 SSH 登录密码时才回退密码认证；命名主机可独立选择 SSH key 和 sudo password key。没有从钥匙链到文件的静默降级。证据：`internal/keyringstore/`、`internal/app/password.go`、`internal/sshclient/client.go`、`tests/e2e/keyring_e2e_test.go`、`tests/e2e/vault_e2e_test.go`。
+  密码默认存放在系统 keyring，无桌面环境可显式启用加密本地保险库（`SSHX_SECRET_BACKEND=local-vault`）。命名主机可独立选择 SSH key、SSH 登录凭据 `ssh_password_key` 和 sudo 凭据 `sudo_password_key`。旧字段 `password_key` 仅用于 sudo。SSH 优先尝试密钥，密码回退时才读取显式指定的登录凭据。证据：`internal/app/settings.go`、`internal/sshclient/connect.go`、`tests/e2e/keyring_e2e_test.go`、`tests/e2e/vault_e2e_test.go`。
 
 - **通道信任与动作护栏**
 
@@ -131,7 +131,11 @@ Agent / 自动化 / 人类运维者
 
 - **stdio MCP server**
 
-  `sshx mcp` 通过 stdio 提供 Model Context Protocol 工具面：`sshx_run`、`sshx_sql`、`sshx_apply`、`sshx_inspect`、`sshx_sftp`、`sshx_transfer`、`sshx_host_list` 与 CLI 契约 1:1 映射，每次 tool call 以一次性子进程重新进入 sshx，结果就是 CLI 的版本化 JSON；force/bypass_reason 必须显式传参，密码管理不暴露，审计事件带 `entry=mcp` 标记。证据：`internal/app/mcp.go`、`internal/app/mcp_test.go`、`tests/e2e/mcp_e2e_test.go`。
+  MCP 选择性开放 CLI 能力。每个公开工具启动一次性 CLI 子进程，返回同一版本化 JSON，审计标记为 `entry=mcp`。Docker 三个动作通过 CLI 调用。交互登录与凭据管理也只提供 CLI 入口。完整工具清单见 [MCP 文档](zh/mcp.md#工具)。
+
+- **Docker 镜像与单服务部署**
+
+  `docker push` 流式导入镜像并验证身份，`docker deploy` 更新指定 Compose 服务并读回容器。收到不确定回执时，`docker verify` 可另起只读调用，用不可变镜像配置摘要核对当前运行状态，并报告后续 Compose 调用的默认镜像引用。该次观察单独审计。字段含义见 [Docker 服务核验](zh/contract.md#docker-服务核验)。
 
 - **本地结构化审计**
 
@@ -157,9 +161,9 @@ Agent / 自动化 / 人类运维者
 
 - **不把 SSH 本身重新实现一遍。** 不追求交互式 shell 复用、通用端口转发、SOCKS、X11 或 agent forwarding；SSH 是底层通道，不是功能竞赛对象。
 
-- **不在远端安装驻留 Agent 或插件运行时。** 不引入守护进程、后台服务、连接池或常驻控制面；采集器只在单次 SSH 会话中流式执行。远端可显式保存有版本、有时效的被动 JSON 观察结果，但不保存插件代码或可执行运行时。
+- **不在远端安装驻留 Agent 或插件运行时。** 连接归本次调用所有。多主机执行可在调用内复用同一堡垒机会话，退出时关闭。跨调用后台连接池和常驻控制面不在范围内。采集器在单次 SSH 会话内执行，远端可显式保存有版本、有时效的被动 JSON 观察。
 
-- **不成为 Ansible、Salt 或工作流引擎。** 可以提供有界的多主机执行，但不引入期望状态语言、playbook 生态、调度系统或长期任务编排。
+- **不成为 Ansible、Salt 或工作流引擎。** 一个有界动作可含多个执行阶段，例如一次 Compose 部署内的预检、镜像导入、启动和回读。须声明目标、期限语义、副作用和核验依据。`apply` 仍限单文件替换。通用 playbook、长期任务队列、调度和持续协调由上层承担。
 
 - **不做 HTTP/SSE MCP server、守护进程或常驻协议服务。** stdio MCP server（`sshx mcp`）在范围内：它由 MCP 客户端拉起并随会话生灭，每个 tool call 都以一次性子进程重新进入 sshx，复用同一套契约、安全门禁与审计。不得添加 HTTP/SSE 传输、监听端口或任何寿命超过其客户端的服务。
 
@@ -171,9 +175,19 @@ Agent / 自动化 / 人类运维者
 
 - **不做 GUI/TUI。** 核心交互面保持为 flags、stdin、stdout、stderr、退出码和结构化文件；图形化体验属于外部工具。
 
-- **不为了局部平台能力牺牲跨平台一等支持。** Linux、macOS 和 Windows 的核心执行契约必须保持一致。
+- **不为了局部平台能力牺牲跨平台一等支持。** Linux、macOS 和 Windows 共享核心执行契约。平台限制按能力标明，例如交互登录限 POSIX，Docker 操作要求受管端为 Linux。
 
 ## 方向与意图
+
+### 下一阶段优先级
+
+Docker 首先覆盖回执丢失后的只读复核。接下来按用户需要做的判断依次验证以下方向。
+
+1. **文件发布后的状态。** 为 `apply` 和 SFTP 比较发布前摘要、预期新摘要和独立读回结果，区分仍是旧内容、已是新内容、出现第三方内容、当前读不到。以一次发布中断后的读回为验收样例。
+2. **RouterOS 命名对象的变更。** 为有稳定名称的对象记录目标身份及选定属性，在执行前后比较同一对象。先用一项真实设备支持的属性验证成功、未变、对象缺失和读取失败四种结果。
+3. **已审阅计划的失效频率。** 先统计无关 `known_hosts` 记录变更触发 `plan_mismatch` 的频率。若确实影响使用，再研究只绑定目标和各跳板相关的信任记录，并验证目标或任一跳板变化仍会拒绝执行。
+
+### 持续方向
 
 - **把“执行单元”变成稳定产品契约**
 
@@ -205,7 +219,7 @@ Agent / 自动化 / 人类运维者
 
 - **扩展文件与受控网络边界执行**
 
-  继续完善递归文件操作、传输完整性和失败恢复；在需要进入私有网络时，可考虑受控的 jump-host 能力，但不得扩展成通用隧道产品，也不得模糊每一跳的 host-key 与认证决策。
+  继续完善递归文件操作、传输完整性和失败恢复。现有 jump-host 已支持一次调用内经堡垒机访问私网。每一跳独立认证并校验 host key，连接随调用关闭。
 
 - **保持 secret backend 可演进**
 
@@ -265,9 +279,13 @@ issue #71 的新增边界、验证状态及外部前提单列在后面的证据�
 | 受控文件 Apply | 高 | 是 | 是，远端文件 | ✅ 创建/覆盖/幂等 | ✅ 哈希不匹配、符号链接、只读端 | ✅ operator/reader | ✅ 覆盖前备份可还原旧值 | `tests/e2e/apply_e2e_test.go`、`internal/app/apply_test.go`、`internal/sshclient/apply_test.go` |
 | stdio MCP 工具面 | 高 | 是 | 可能，经子进程 | ✅ initialize/tools/list/tools/call 真实执行 | ✅ force 缺 bypass_reason 被拒、非法输入本地拒绝 | ✅ operator 密码角色 | ✅ dry-run 零连接；审计 `entry=mcp` 可追溯 | `tests/e2e/mcp_e2e_test.go`、`internal/app/mcp_test.go` |
 | 审计查询/导出 | 中 | 否 | 查询无写入；导出写本地目标 | ✅ execute → query by run_id | ✅ 空结果 exit 0 | 不适用：本地调用者 | 不改写源审计文件 | `tests/e2e/host_audit_e2e_test.go`、`internal/app/audit_query_test.go` |
-| 受控 SQL（MySQL） | 高 | 是 | 是，远端库 | 真实 SSH + 模拟 mysql 客户端；非真实引擎 | LOAD DATA / INTO OUTFILE 分类拒绝；run-mode mysql 阻断且零连接 | operator SSH 密码角色；非真实 DB 权限验证 | 模拟快照含旧值，不证明真实引擎回滚/原子性 | `tests/e2e/sql_mysql_e2e_test.go`、`tests/e2e/fake_mysql.py`、`internal/sqlsafe/mysql_test.go` |
+| 受控 SQL（MySQL） | 高 | 是 | 是，远端库 | 编译 CLI 经 SSH 对原生 MySQL 读写 | 原生 reader 拒绝写操作；模拟客户端另测 LOAD DATA / INTO OUTFILE 阻断 | 原生数据库 writer / reader | 原生 CLI 备份回读；独立事务测试覆盖回滚和并发写入 | `tests/e2e/reliability_sql_native_e2e_test.go`、`tests/e2e/sql_mysql_e2e_test.go`、`internal/sqlsafe/real_engine_integration_test.go` |
 | 受控 jump-host | 高 | 是，每跳独立 | 否，无本地监听 | ✅ 经 bastion 执行；dry-run 展示 via | ✅ 未知 via / 环 / 跳板认证失败且目标零连接 | ✅ jump 与 target 各自认证 | 调用结束 hop 关闭；不提供隧道启停 | `tests/e2e/jump_e2e_test.go`、`internal/sshclient/connect_jump_test.go`、`internal/execution/jumps_test.go` |
 | 远端文本解剖 | 中 | 是 | 否 | ✅ SFTP 异常块命中；journal 受控 argv | ✅ 相对路径拒绝、dry-run 零连接 | ✅ operator SFTP；sudo 文件/journal | 不适用：只读 | `tests/e2e/text_e2e_test.go`、`internal/textsafe/*_test.go`、`internal/app/text_test.go` |
+| Docker 镜像直传 | 高 | 是 | 是，目标镜像/标签 | v0.22.0 实机冷传、重复推送零字节 | 组件覆盖标签冲突、中断 | 实机有 Docker 权限；传输阶段拒绝权限待补 | 组件验证中断后停止发布；跨引擎冷传故障 E2E 待补 | [PR #105 实机验收](https://github.com/talkincode/sshx/pull/105)、`internal/dockerops/operation_test.go` |
+| 单服务 Compose 部署与独立核验 | 高 | 是 | deploy 更新服务，verify 只读 | 编译 CLI 经 SSH 更新已有服务，独立核验实际容器及镜像 | 丢失部署回执、预期镜像不符、运行副本镜像混合 | SSH fixture 放行 operator、拒绝 reader（exit 13） | 部署回执不确定后重新读回，不重复启动，原部署和核验各有审计记录 | `tests/e2e/docker_verify_e2e_test.go`、`internal/dockerops/verify_test.go` |
+
+2026-12-05 在本机运行 `SSHX_E2E_REAL_DOCKER=1 go test ./tests/e2e -run '^TestDockerVerifyAfterLostAcknowledgement$' -count=1 -v` 通过。测试使用独立 loopback SSH 服务、Linux Docker 29.4.0 和 Compose 2.40.3。旧服务实际切到新镜像后丢弃 SSH 退出状态，再禁用核验进程访问本地 Docker。读回覆盖 `healthy`、无健康检查的 `running`、默认 Compose 镜像漂移和混合版本副本。部署与核验共用预装镜像的引擎。Ubuntu CI 已配置此选择器，需有本地 Linux Docker 和 `docker:28-cli` fixture 镜像。
 
 不能据此声称完整平台/引擎验收已通过。任何一级能力不得只以参数解析或组件测试
 作为完成依据；必须补充相应外部边界 E2E，并如实记录不可用环境与未证明的保证。
@@ -289,9 +307,11 @@ issue #71 的新增边界、验证状态及外部前提单列在后面的证据�
 
 ## Issue 71 execution hardening evidence
 
-本轮是执行原语加固，不是产品扩张；上述非目标不变。公开契约见
-[English](execution-contract.md) / [中文](zh/execution-contract.md)。
-“测试已存在”与“本次已执行通过”分开，不把跨平台编译、mock 或跳过计为真实验收。
+[#71](https://github.com/talkincode/sshx/issues/71) 是执行模型加固的跟踪项。计划绑定、风险分类、执行指纹、超时与扇出准入、结构化审计及兼容 fixture 已有下列代码或 E2E 证据。尚需按动作补齐绑定与不确定结果回读的覆盖，并区分各平台的能力与原生测试。公开契约见 [English](execution-contract.md) / [中文](zh/execution-contract.md)。
+
+2026-12-04，`v0.22.1` 的 CI 在真实 PostgreSQL 和 MySQL 上跑通了编译后 CLI 经 SSH 的 `TestSQLRealEngineReliability`，以及独立的回滚、提交和并发写入测试。[原生 SQL 日志](https://github.com/talkincode/sshx/actions/runs/47331658861/job/145036555236)
+
+同一版本的 Windows runner 通过了编译后 CLI 的认证、主机信任和冻结契约子集。macOS E2E 通过了独立系统 Keychain 的凭据生命周期，Linux E2E 通过了原生 sudo 的 PASSWORD、NOPASSWD、缓存、root 与错误密码分支。[Windows](https://github.com/talkincode/sshx/actions/runs/47331658861/job/145036555145)、[macOS](https://github.com/talkincode/sshx/actions/runs/47331658861/job/145036555122)、[Linux](https://github.com/talkincode/sshx/actions/runs/47331658861/job/145036555013)
 
 | Requirement / 要求 | In-tree evidence / 仓库证据 | Boundary / 验证边界与前提 |
 | --- | --- | --- |
@@ -304,7 +324,7 @@ issue #71 的新增边界、验证状态及外部前提单列在后面的证据�
 | Compiled-binary faults / 二进制故障路径 | `tests/e2e/reliability_e2e_test.go` | 缺失/损坏/加密 key、认证回退、信任损坏/变更/只读、损坏 settings、HOME/USERPROFILE 隔离；不自动证明所有传输阶段、原生 OS 或数据库故障 |
 | Apply recovery / 文件恢复 | `tests/e2e/apply_e2e_test.go`、`internal/sshclient/apply_test.go` | 服务端 rename 与 sudo 工具前提；SFTP 不是任意写入者 CAS |
 | File transfer effects / 传输副作用 | `tests/e2e/sftp_e2e_test.go` | 单文件/部分目录证据；不承诺目录整体原子回滚或大小即内容相同 |
-| SQL CLI engine effects / SQL CLI 效果 | `tests/e2e/reliability_sql_native_e2e_test.go`、SQLite E2E；旧 MySQL 模拟测试另列 | PostgreSQL/MySQL read/update/no-op/zero、备份回读、reader 拒绝/恢复 fixture 已存在；编译后 CLI 原生 opt-in 缺主机 psql/mysql 而失败，仍待 CI/原生客户端 |
+| SQL CLI engine effects / SQL CLI 效果 | `tests/e2e/reliability_sql_native_e2e_test.go`、SQLite E2E，旧 MySQL 模拟测试另列 | v0.22.1 CI 的编译后 CLI 经 SSH 在原生 PostgreSQL/MySQL 通过 read/update/no-op/zero、备份回读、reader 拒绝及恢复用例 |
 | SQL transaction engines / SQL 引擎事务 | `internal/sqlsafe/real_engine_integration_test.go` | 隔离 Docker 中真实 PostgreSQL 17.11 / MySQL 8.4.11：RollbackAndCommit、ConcurrentWriterExcludedFromPreimage 均通过；是生成 SQL/真实客户端/真实服务端组件集成，不是编译 CLI SSH E2E |
 | Audit diagnostics / 审计诊断 | `internal/app/audit_query_test.go`、`audit_test.go`、`tests/e2e/host_audit_e2e_test.go` | best-effort 持久化独立于执行结果；损坏行与真实读写错误不可吞掉 |
 | MCP parity / MCP 一致性 | `internal/app/mcp_test.go`、`tests/e2e/mcp_e2e_test.go` | stdio 子进程，受 watchdog/进度通道限制；中断流不能伪造完成 |
@@ -324,7 +344,7 @@ TransferReliability race 选择器重复 5 次通过，范围 lint 为 0 issues�
 输出上限、权限、短复制恢复、缺原子原语、部分目录和双端中转取消；Windows 仅
 测试交叉编译，不代表原生 Windows，也不证明引擎/审计/MCP 边界。
 该记录不扩展为全部外部边界或所有平台已通过。
-可靠性实现环境中 Windows 仅交叉编译与平台 lint，原生执行等待 CI。Windows CI
+当时的本地环境对 Windows 仅完成交叉编译与平台 lint。Windows CI
 选择的 Portable/Reliability/ContractGolden/CLI 认证、streams、failures、safety、
 dry-run、skill 子集已在 macOS 通过；不能算原生 Windows 通过。冻结 golden/认证/信任
 也在未修改 HEAD 快照上通过；settings 测试与 plugin/skill/keyring race 测试通过。
@@ -333,7 +353,7 @@ macOS 通过；Windows/Linux app-test 仅完成交叉编译，不能据此宣称
 审计范围完整 race 测试已在集成代码上通过（无临时 overlay 替换），覆盖查询诊断、
 部分有效记录、执行关联与 apply/SQL 证据保留。
 编译后 CLI 的原生 PostgreSQL/MySQL opt-in 曾因缺少本地 `psql` / `mysql`
-失败，没有回退到 fake；该 CLI SSH E2E 范围仍待 CI/原生客户端。
+失败，没有回退到 fake。上述 v0.22.1 CI 后来补齐了该项原生 CLI SSH E2E。
 随后通过会话独占、无网络的 Docker fixture 和 `docker exec` 客户端适配器，
 运行实际 PostgreSQL 17.11 / MySQL 8.4.11，两个引擎的
 `TestSQLRealEngineRollbackAndCommit` 与

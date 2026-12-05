@@ -33,7 +33,20 @@ flag、退出码、`error_kind` 的含义，都是破坏性变更。
 - 破坏性变更需要新 schema（如 `sshx.result.v2`），并提供 N-1 支持窗口：
   新 schema 发布后，直到再下一个 sshx 主版本之前，旧 schema 仍要发出或接受。
 - `--json` 的 stdout 必须是机器文档。人类日志走 stderr。
-- MCP 工具原样返回 CLI JSON。MCP 不另起一套 schema。
+- MCP 为选定的 CLI 操作提供工具，并原样返回其 JSON。[MCP 工具清单](mcp.md#工具)记录具体映射。Docker 动作通过 CLI 调用。
+
+### Docker 服务核验
+
+`sshx docker verify` 为指定服务生成新的观察和审计事件，核对容器镜像配置摘要与调用方提供的不可变 `--image-id`。原部署保留自己的 `execution_id` 和 `completion`。
+
+| `docker.outcome` 字段 | 含义 |
+| --- | --- |
+| `runtime_image_status` | 所有容器使用同一镜像时为 `match` 或 `mismatch`，出现多个不同摘要为 `mixed`，确认没有容器为 `missing`，无法读到可靠的镜像证据为 `unknown`。 |
+| `health`、`deploy_verified` | 所有容器的镜像匹配且服务为 `healthy` 或 `running` 时核验成功。`running` 表示至少一个运行容器没有健康检查。 |
+| `application_readiness` | `not_probed`。调用方可自行探测业务是否就绪。 |
+| `compose_image_status` | 将项目默认解析的镜像引用与请求标签比较，结果为 `match` 或 `mismatch`。引用无法解析时为 `unresolved`，无法取得可靠证据时为 `unknown`。此项独立于运行态核验。 |
+
+部署时用过 `--image-var`，核验时也传入同一选项以查找服务。检查默认引用时单独运行 Compose，去掉本次临时覆盖。
 
 ## 增量执行加固
 

@@ -345,7 +345,7 @@ fi
 
 tmp_dir="${TMPDIR:-/tmp}/sshx-docker-$$"
 mkdir -m 700 "$tmp_dir"
-trap 'rm -rf "$tmp_dir"' EXIT HUP INT TERM
+trap 'command -p rm -rf "$tmp_dir"' EXIT HUP INT TERM
 
 docker version --format '{"client":{{json .Client.Version}},"server":{{json .Server.Version}}}' >"$tmp_dir/version.json"
 docker info --format '{"docker_root_dir":{{json .DockerRootDir}},"storage_driver":{{json .Driver}},"cgroup_driver":{{json .CgroupDriver}},"server_version":{{json .ServerVersion}},"rootless":{{json .SecurityOptions}}}' >"$tmp_dir/info.json"

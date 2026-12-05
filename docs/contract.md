@@ -53,7 +53,25 @@ not be introduced for an existing invocation shape.
   connecting, or touching the trust store. Once the remote command, SQL
   statement, or `--` separator starts, a later `--help`/`--quiet` belongs to the
   payload.
-- MCP tools return the CLI JSON verbatim. MCP does not grow a parallel schema.
+- MCP exposes selected CLI operations and returns their JSON verbatim.
+  The [MCP tool list](mcp.md#tools) records each mapping. Docker actions use the CLI.
+
+### Docker service verification
+
+`sshx docker verify` creates a new observation and audit event for the
+selected service. It compares current container image config IDs with the
+caller-supplied immutable `--image-id`. The original deployment record keeps
+its own `execution_id` and `completion`.
+
+| Field in `docker.outcome` | Meaning |
+| --- | --- |
+| `runtime_image_status` | `match` or `mismatch` when all containers use a single image, `mixed` for several distinct IDs, `missing` for an observed empty service, `unknown` when the IDs could not be read. |
+| `health`, `deploy_verified` | Verification succeeds when all IDs match and the service reports `healthy` or `running`. `running` includes at least one container without a healthcheck. |
+| `application_readiness` | `not_probed`. The caller can perform its own application-level check. |
+| `compose_image_status` | `match` or `mismatch` compares the default Compose reference with the requested tag. `unresolved` indicates that the reference could not be resolved and `unknown` means no reliable result was obtained. The field is independent of runtime verification. |
+
+Pass the same `--image-var` used during deploy, if any, to look up the service.
+The independent default-reference check runs without that temporary override.
 
 ## Additive execution hardening
 

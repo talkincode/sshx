@@ -35,12 +35,16 @@ Claude Desktop / generic MCP client entry:
 | --- | --- | --- |
 | `sshx_run` | `sshx run --json` | Selectors, command or byte-preserving script (shebang or `shell` selects the interpreter), bounded fan-out, dry-run, force + bypass_reason |
 | `sshx_sql` | `sshx sql --json` | Guarded single-statement SQL via remote psql/sqlite3/mysql |
+| `sshx_ros` | `sshx ros --json` | RouterOS commands and device-specific workflows over SSH |
 | `sshx_apply` | `sshx apply --json` | Guarded single-file replace; accepts `from_path` or inline `content` (including an empty string) |
 | `sshx_inspect` | `sshx inspect --json` | Built-in capabilities and trusted local plugins |
 | `sshx_text` | `sshx text --json` | Bounded file/journal dissection; exception blocks, presets, line windows |
 | `sshx_sftp` | SFTP flags | upload / download / list / mkdir / remove |
 | `sshx_transfer` | `--transfer` | Server-to-server streaming through the local machine |
 | `sshx_host_list` | `--host-list --json` | Read-only `sshx.hosts.v1` inventory |
+
+The table lists the public MCP tools. Use the CLI for `docker push`,
+`docker deploy`, and `docker verify`.
 
 For row-filtered SQL, a backup that would widen to a full-table snapshot is
 blocked by default. Set `allow_full_table_backup: true` on `sshx_sql` only when

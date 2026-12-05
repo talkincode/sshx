@@ -217,13 +217,17 @@ func finalizeLifecycle(config *sshclient.Config, value any) (map[string]json.Raw
 	}
 	if meta.Risk == "" {
 		action := config.Mode
+		var useSudo bool
 		if action == "ssh" {
 			action = "command"
 		}
 		if action == "sftp" {
 			action = config.SftpAction
 		}
-		meta.Risk, meta.Effects = execution.ClassifyRisk(action, config.Command, false)
+		if action == "docker" {
+			action, useSudo = dockerAction(config), config.DockerUseSudo
+		}
+		meta.Risk, meta.Effects = execution.ClassifyRisk(action, config.Command, useSudo)
 	}
 	for key, dst := range map[string]any{
 		"change_state": &meta.ChangeState, "executed": &meta.Executed, "verified": &meta.Verified,

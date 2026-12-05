@@ -44,7 +44,7 @@ func ClassifyRisk(action, command string, sudo bool) (Risk, Effects) {
 	switch action {
 	case "download":
 		e.LocalWrite = true
-	case "list", "ls", "host-list", "text":
+	case "list", "ls", "host-list", "text", "docker-verify":
 	case "upload", "mkdir", "transfer", "apply", "docker-push":
 		e.RemoteWrite = true
 	case "docker-deploy":

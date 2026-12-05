@@ -33,12 +33,15 @@ Claude Desktop / 通用 MCP 客户端条目：
 | --- | --- | --- |
 | `sshx_run` | `sshx run --json` | 选择器、命令或按字节保真的脚本（shebang 或 `shell` 选解释器）、有界扩散、dry-run、force + bypass_reason |
 | `sshx_sql` | `sshx sql --json` | 经远端 psql / sqlite3 / mysql 的受控单语句 SQL |
+| `sshx_ros` | `sshx ros --json` | 通过 SSH 执行 RouterOS 命令和设备操作 |
 | `sshx_apply` | `sshx apply --json` | 受控单文件替换；接受 `from_path` 或内联 `content`（允许空字符串） |
 | `sshx_inspect` | `sshx inspect --json` | 内置能力与已信任的本地插件 |
 | `sshx_text` | `sshx text --json` | 有界文件/journal 解剖：异常块、preset、行窗 |
 | `sshx_sftp` | SFTP flags | upload / download / list / mkdir / remove |
 | `sshx_transfer` | `--transfer` | 经本机中转的服务器到服务器流式传输 |
 | `sshx_host_list` | `--host-list --json` | 只读 `sshx.hosts.v1` 清单 |
+
+上表列出 MCP 公开工具。`docker push`、`docker deploy`、`docker verify` 通过 CLI 调用。
 
 带行过滤条件的 SQL 若需扩大为整表快照，默认会阻断。只有确实接受更宽的 before-image
 时，才在 `sshx_sql` 中设置 `allow_full_table_backup: true`；这不允许没有 `WHERE` 的

@@ -1,10 +1,12 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"github.com/talkincode/sshx/internal/execution"
 )
 
 func TestDockerDryRunDescribesImageAndComposeWithoutDocker(t *testing.T) {
@@ -52,4 +54,41 @@ func TestDockerInvalidReferenceIsOmittedFromOperationEvidence(t *testing.T) {
 	op := newDockerOperation(config)
 	require.Empty(t, op.Image)
 	require.Empty(t, op.ImageID)
+}
+
+func TestDockerVerifyPlanAndAdmission(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	id := "sha256:" + strings.Repeat("b", 64)
+	args := []string{
+		"sshx", "docker", "verify", "-h=192.0.2.10", "myapp:v1",
+		"--compose=/srv/myapp/compose.yaml", "--service=api", "--image-var=APP_IMAGE",
+		"--dry-run", "--json",
+	}
+	config := ParseArgs(args)
+	_, err := prepareOperation(config)
+	require.ErrorContains(t, err, "requires --image-id")
+
+	args = append(args, "--image-id="+id)
+	for _, option := range []string{"--compression=none", "--wait-timeout=10s"} {
+		config = ParseArgs(append(slices.Clone(args), option))
+		_, err = prepareOperation(config)
+		require.ErrorContains(t, err, strings.SplitN(option, "=", 2)[0])
+	}
+
+	config = ParseArgs(args)
+	prepared, err := prepareOperation(config)
+	require.NoError(t, err)
+	require.Equal(t, "docker-verify", prepared.preview.Action)
+	require.False(t, prepared.preview.WouldMutateRemote)
+	require.False(t, prepared.preview.WouldWriteRemoteState)
+	require.Equal(t, execution.RiskRead, prepared.plan.Risk)
+	require.Equal(t, execution.Effects{}, prepared.plan.Effects)
+	require.Equal(t, id, prepared.plan.Inputs["image_id"])
+	require.Equal(t, "APP_IMAGE", prepared.plan.Inputs["image_var"])
+
+	config = ParseArgs(append(slices.Clone(args), "--sudo"))
+	privileged, err := prepareOperation(config)
+	require.NoError(t, err)
+	require.Equal(t, execution.RiskPrivileged, privileged.plan.Risk)
+	require.Equal(t, execution.Effects{Privileged: true}, privileged.plan.Effects)
 }

@@ -349,7 +349,7 @@ On an `sshx`-level failure the object has `exit_code: -1` and a non-empty
 `exit_missing`, `config`, `error`), so it is always distinguishable from a
 remote command that happens to exit `255`.
 
-### Stream Docker images and deploy a Compose service
+### Stream Docker images, deploy and verify a Compose service
 
 ```bash
 sshx docker push -h=prod-web myapp:git-a1b2c3d --json
@@ -357,7 +357,7 @@ sshx docker deploy -h=prod-web myapp:git-a1b2c3d \
   --compose=/srv/myapp/compose.yaml --service=api --json
 ```
 
-Build or pull the single-platform image into your local Docker store first.
+For push or deploy, build or pull the single-platform image into your local Docker store first.
 The target must match the image platform (Linux amd64 or arm64) and allow
 the SSH user to use Docker. Add `--sudo` to use the existing privileged execution path.
 Images are sent as a stream, with optional `--compression=gzip`. A target
@@ -369,16 +369,34 @@ resolve to the supplied image. If the service uses a variable such as
 `${APP_IMAGE}`, use `--image-var=APP_IMAGE` to set it for the invocation.
 Keep the project's version configuration in sync for future Compose runs.
 The command updates only that service using the loaded image. It confirms the
-image ID of the running containers and reports `healthy` for services with a
-passing healthcheck or `running` when there is no healthcheck.
+image ID of each container. `healthy` means all selected containers passed
+their healthchecks. `running` means all are running and at least one has no healthcheck.
 
 Use `--dry-run --json` to preview the operation without invoking Docker.
 To bind a reviewed plan, pass `--image-id=sha256:…` with the image config ID
 returned in `docker.outcome.image_id` with `--expect-plan`. The plan binds
 the remote Compose path and service. It does not pin the remote file contents.
-Transfer and deploy evidence appears in `docker.outcome`. After an interrupted run, check the tag and running
-containers before retrying. Serialize publishers for the same destination
-tag and deployments to the same Compose project.
+Serialize publishers for the same destination tag and deployments to the same Compose project.
+
+After a lost reply or before retrying, start a fresh read-only verification.
+Set `EXPECTED_IMAGE_ID` to the intended image config ID (`sha256:` plus 64 lowercase hex digits)
+from the build or deployment record. Only the remote host needs Docker and Compose for this command.
+
+```bash
+sshx docker verify -h=prod-web myapp:git-a1b2c3d --image-id="$EXPECTED_IMAGE_ID" \
+  --compose=/srv/myapp/compose.yaml --service=api --json
+```
+
+If deploy used `--image-var`, pass the same option to verify so it can locate
+the service with the same Compose settings. Under `docker.outcome`,
+`runtime_image_status` compares the selected containers
+with that ID. `deploy_verified` requires a match and a `healthy` or `running`
+service. `application_readiness=not_probed` leaves any application-specific
+readiness test to the caller. `compose_image_status` separately compares the project's current default
+image reference with the requested tag, with the temporary `--image-var`
+override removed. This can reveal drift even when today's containers match.
+The new call produces its own audit record. The original deployment keeps its
+reported completion. Use the CLI for all three Docker actions.
 
 ### Canonical `sshx run` contract
 
@@ -1023,7 +1041,7 @@ export SSHX_NO_AUDIT=true
 
 ### SSH Authentication Preferences
 
-- `sshx` prioritizes SSH keys and falls back to password authentication only when an SSH login password is already provided, for example through `SSH_PASSWORD`. Keyring passwords are used for sudo auto-fill, not silently loaded for ordinary SSH login.
+- `sshx` tries the SSH key first. For password fallback, supply `SSH_PASSWORD` or select a login secret with `--ssh-password-key` / `ssh_password_key`. Sudo uses the separate `sudo_password_key` (legacy `password_key`).
 - Use `--no-key` (alias `--password-only`) to disable key authentication for a single command. You can re-enable it by supplying `--key=<path>` again.
 - Set `SSH_DISABLE_KEY=true` in your environment to permanently disable key authentication (useful on hosts that never accept keys). This override is respected even if a default key path exists in `~/.sshx/settings.json`.
 - When key auth is enabled and no explicit path is provided, `sshx` still auto-loads `~/.ssh/id_rsa` (or the path specified in settings) before falling back to passwords.
