@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-05
+
 ### Added
 
 - `sshx docker verify` reads a remote Compose service after deployment, compares
@@ -960,7 +962,8 @@ diagnostics).
 - CI/CD workflow and automated release process
 - Tag creation script
 
-[Unreleased]: https://github.com/talkincode/sshx/compare/v0.22.1...HEAD
+[Unreleased]: https://github.com/talkincode/sshx/compare/v0.23.0...HEAD
+[0.23.0]: https://github.com/talkincode/sshx/compare/v0.22.1...v0.23.0
 [0.22.1]: https://github.com/talkincode/sshx/compare/v0.22.0...v0.22.1
 [0.22.0]: https://github.com/talkincode/sshx/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/talkincode/sshx/compare/v0.20.1...v0.21.0
