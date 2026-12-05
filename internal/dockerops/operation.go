@@ -20,23 +20,31 @@ type Remote interface {
 }
 
 type Outcome struct {
-	Stage           string           `json:"stage"`
-	Completion      string           `json:"completion"`
-	ImageID         string           `json:"image_id"`
-	RemotePlatform  string           `json:"remote_platform,omitempty"`
-	BytesSent       int64            `json:"bytes_sent"`
-	Skipped         bool             `json:"transfer_skipped"`
-	Attempted       bool             `json:"mutation_attempted"`
-	ImageLoaded     bool             `json:"image_loaded"`
-	ImageVerified   bool             `json:"image_verified"`
-	TagPublished    bool             `json:"tag_published"`
-	DeployAttempted bool             `json:"deploy_attempted"`
-	DeployVerified  bool             `json:"deploy_verified"`
-	PreviousImageID string           `json:"previous_image_id,omitempty"`
-	Health          string           `json:"health,omitempty"`
-	RemoteExitCode  *int             `json:"remote_exit_code,omitempty"`
-	Timings         map[string]int64 `json:"timings_ms"`
-	Containers      []Container      `json:"containers,omitempty"`
+	Stage                string           `json:"stage"`
+	Completion           string           `json:"completion"`
+	ImageID              string           `json:"image_id"`
+	RemotePlatform       string           `json:"remote_platform,omitempty"`
+	BytesSent            int64            `json:"bytes_sent"`
+	Skipped              bool             `json:"transfer_skipped"`
+	Attempted            bool             `json:"mutation_attempted"`
+	ImageLoaded          bool             `json:"image_loaded"`
+	ImageVerified        bool             `json:"image_verified"`
+	TagPublished         bool             `json:"tag_published"`
+	DeployAttempted      bool             `json:"deploy_attempted"`
+	DeployVerified       bool             `json:"deploy_verified"`
+	PreviousImageID      string           `json:"previous_image_id,omitempty"`
+	Health               string           `json:"health,omitempty"`
+	RemoteExitCode       *int             `json:"remote_exit_code,omitempty"`
+	Timings              map[string]int64 `json:"timings_ms"`
+	Containers           []Container      `json:"containers,omitempty"`
+	RuntimeImageStatus   string           `json:"runtime_image_status,omitempty"`
+	ComposeImageStatus   string           `json:"compose_image_status,omitempty"`
+	ComposeImage         string           `json:"compose_image,omitempty"`
+	ComposeErrorKind     string           `json:"compose_error_kind,omitempty"`
+	ApplicationReadiness string           `json:"application_readiness,omitempty"`
+	ReadAttempted        bool             `json:"-"`
+	ReadStarted          bool             `json:"-"`
+	ReadExitObserved     bool             `json:"-"`
 }
 
 type operation struct {
@@ -103,10 +111,17 @@ func (o *operation) runStage(stage string, run func() error) error {
 }
 
 func (o *operation) read(command string) (sshclient.ExecResult, error) {
+	var result sshclient.ExecResult
+	var err error
 	if o.opts.UseSudo {
-		return o.remote.RunSudoCommandWithInput("sudo sh -c "+quote(command), nil)
+		result, err = o.remote.RunSudoCommandWithInput("sudo sh -c "+quote(command), nil)
+	} else {
+		result, err = o.remote.RunCommandWithInput(command, nil)
 	}
-	return o.remote.RunCommandWithInput(command, nil)
+	o.outcome.ReadAttempted = o.outcome.ReadAttempted || result.StartAttempted || result.Started || result.ExitObserved
+	o.outcome.ReadStarted = o.outcome.ReadStarted || result.Started
+	o.outcome.ReadExitObserved = o.outcome.ReadExitObserved || result.ExitObserved
+	return result, err
 }
 
 func (o *operation) noteMutation(result sshclient.ExecResult) {

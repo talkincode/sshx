@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `sshx docker verify` reads a remote Compose service after deployment, compares
+  its running containers with an expected immutable image ID, and reports the
+  image reference that the project currently resolves for future Compose runs.
+  Verification uses a fresh SSH connection and needs Docker only on the target.
+
+### Fixed
+
+- Docker inspection collectors clean up temporary files using the system
+  `rm`. A different `rm` earlier in the remote PATH could append human output
+  to the collector's JSON.
+
 ## [0.22.1] - 2026-12-04
 
 ### Changed

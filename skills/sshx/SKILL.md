@@ -1,6 +1,6 @@
 ---
 name: sshx
-description: Operate remote hosts with sshx for host discovery, log triage, remote commands, SFTP, verified file updates, SSH credentials, and guarded SQL. Use sshx docker push to send a local Docker image over SSH and sshx docker deploy to deploy an existing Compose service. Prefer `--json`; use `sshx text` for remote log searches.
+description: Operate remote hosts with sshx for host discovery, log triage, remote commands, SFTP, verified file updates, SSH credentials, and guarded SQL. Use sshx docker push to send a local image, sshx docker deploy to update a Compose service, and sshx docker verify to read its current state. Prefer `--json`; use `sshx text` for remote log searches.
 ---
 
 # sshx
@@ -22,7 +22,7 @@ session-bound nested SSH (ProxyJump-style) and die with the process.
   bash, so `set -o pipefail` works); `--shell=sh|bash|zsh|dash|ksh|ash` overrides it.
 - Fan out one action to a bounded host set with `--group` / `--tag` / `--targets`.
 - Upload/download a file or list/make/remove remote paths over SFTP.
-- [Push a local Docker image or deploy one existing Compose service](#docker-image-push-and-compose-deployment).
+- [Push a Docker image, deploy or verify a Compose service](#docker-image-push-and-compose-deployment).
 - Replace one remote regular file with `sshx apply` (hash precondition, backup, atomic write).
 - Manage frequently used hosts by short name (`~/.sshx/settings.json`).
 - Store SSH or sudo passwords in the OS keyring, or in an explicit write-only local vault on headless hosts.
@@ -267,7 +267,7 @@ also adds `plan_mismatch`, `plan_unresolved`, `cancelled`, and
 
 ```bash
 # Default user is "master"; key auth is tried first.
-# Password auth fallback only happens when SSH_PASSWORD is already provided.
+# For password fallback, provide SSH_PASSWORD or an explicit ssh_password_key.
 sshx -h=192.168.1.100 "uptime"
 
 # Address a host by its configured name (resolved from settings.json).
@@ -326,7 +326,7 @@ sshx --password-check=server-A   # verify the keyring entry exists
 
 ## Docker image push and Compose deployment
 
-Use sshx v0.22.0 or later. Build or pull a single-platform image into the
+Push and deploy require sshx v0.22.0 or later. Build or pull a single-platform image into the
 local Docker store before deployment. Use a distinct version tag, such as
 a Git commit tag, and match the Linux target's architecture (`amd64` or
 `arm64`). The SSH user needs access to the remote Docker daemon. Use the
@@ -338,6 +338,10 @@ existing `--sudo` path when the host's Docker access requires it.
 - `sshx docker deploy` also updates one named service in an existing remote
   Compose project and verifies the running containers. Compose uses the
   imported image. Run `deploy` directly when the request includes both steps.
+- `sshx docker verify` reads the current containers for one service over SSH.
+  Check `sshx docker --help` for availability. It requires an expected image
+  config ID and remote Docker/Compose access. Local Docker is optional for verification.
+  Docker actions are available through the CLI.
 
 ### Example on appserver
 
@@ -380,8 +384,24 @@ at least one lacks a healthcheck. Use the service's own readiness probe when
 application readiness is required in that case.
 
 On failure read `phase`, `completion`, `error_kind`, and `docker.outcome`.
-For `partial` or `unknown` completion, inspect the remote tag and Compose
-containers before retrying. Serialize operations targeting the same version
+For a deployment with `partial` or `unknown` completion, set
+`EXPECTED_IMAGE_ID` to the intended config ID from the build or deployment
+record. Open a fresh read-only connection before deciding whether to retry.
+
+```bash
+sshx docker verify -h=appserver myapp:git-a1b2c3d --image-id="$EXPECTED_IMAGE_ID" \
+  --compose=/opt/myapp/compose.yaml --service=api --image-var=APP_IMAGE --json
+```
+
+Use the same `--image-var` as the deployment, if set. Read
+`docker.outcome.runtime_image_status`, `health` and `deploy_verified`.
+`application_readiness=not_probed` leaves application-specific readiness
+checks to the caller.
+The independent `compose_image_status` checks the reference a later Compose run
+would resolve with the project's current defaults, including its environment
+file, after removing the temporary image override. A mismatch or unresolved
+default can accompany a successful running deployment. Record the new
+observation with its own execution ID. Serialize operations targeting the same version
 tag or Compose project on one host. Read `audit_status` separately from
 success and use `execution_id` to locate the audit record.
 
@@ -665,9 +685,9 @@ sshx --password-delete=server-A       # delete (alias: --password-del)
 
 ## Authentication & host-key behavior
 
-- Auth order: SSH key first; password fallback only happens when an SSH login
-  password is already provided (for example `SSH_PASSWORD`). Keyring passwords
-  are for sudo auto-fill, not ordinary SSH login. Force password-only with
+- Auth order: SSH key first. Supply `SSH_PASSWORD` or select a login secret
+  with `--ssh-password-key` / `ssh_password_key` for password fallback.
+  `sudo_password_key` (legacy `password_key`) selects the sudo secret. Force password-only with
   `--no-key` / `--password-only`.
 - Strict `known_hosts` verification by default. Opt-in overrides (loud, last-resort):
   `--accept-unknown-host` (records the key once), `--insecure-hostkey`,

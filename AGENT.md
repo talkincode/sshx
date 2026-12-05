@@ -35,14 +35,17 @@ supervise agents and troubleshoot operations.
 
 1. **Stable agent execution contract** — predictable stdout/stderr, exit codes,
    JSON results, failure kinds, previews, and audit semantics.
-2. **Single self-contained binary** — no runtime dependencies, installable via
-   `go install`, an install script, or a downloaded release artifact.
-3. **Cross-platform parity** — Linux, macOS, and Windows are all first-class.
+2. **Single-binary delivery** — the SSH/SFTP transport is built in. Document
+   optional capabilities' local and remote prerequisites. Docker image push
+   uses the local Docker CLI and a Linux Docker target. Compose operations
+   also need the remote Compose CLI. Docker verification needs only the remote tools.
+3. **Cross-platform core contract** — Linux, macOS, and Windows share the CLI
+   and machine contract. Document platform-specific capabilities and failures.
 4. **Secure by default** — strict `known_hosts` verification, keyring-backed
    secrets, sudo password delivered over stdin (never interpolated), and command
    safety checks that block obviously destructive operations.
 5. **Low agent decision cost** — sensible defaults, named hosts, key-first auth with
-   password fallback only when an SSH login password is already provided, and
+   password fallback only with an explicit login credential or credential reference, and
    classified failures rather than prose-only errors.
 6. **Multi-server ergonomics** — per-host SSH keys and per-host/per-server
    password keys so one tool covers a whole fleet.
@@ -68,14 +71,17 @@ the project's mission:
   client, lives for exactly one client session, and re-enters sshx as one-shot
   child processes per tool call. Do not add an HTTP/SSE transport, a listening
   socket, or any server that outlives its client.
-- ❌ **Daemons / long-running services / connection pools** — every command opens
-  a connection, does its work, and exits. There is no background process.
+- ❌ **Background services and cross-invocation connection pools** — remote
+  execution owns its connections for one invocation. Fan-out can reuse a
+  bastion session within that call and closes it before exit.
 - ❌ **Resident remote agent / control plane** — do not require a service to be
   installed on managed hosts and do not turn sshx into a fleet control plane.
-- ❌ **Desired-state configuration / workflow orchestration** — bounded fan-out
-  execution is in scope; playbooks, schedulers, reconciliation, and long-lived
-  workflow state are not. `sshx apply` may replace one file; it must not
-  validate-and-reload a service in the same invocation.
+- ❌ **Desired-state configuration / workflow orchestration** — playbooks,
+  schedulers, reconciliation loops and persistent job queues are out of scope.
+  A bounded operation may run several stages for one declared goal, as Docker
+  deploy does for one Compose service. Define its targets, deadline behavior,
+  side effects and verification evidence. `sshx apply` remains a single-file
+  replacement. Service reload is a separate action.
 - ❌ **GUI / TUI** — interaction is through flags and stdout/stderr only.
 - ❌ **Full OpenSSH replacement** — no interactive login shell multiplexing,
   local port forwarding / tunneling, SOCKS proxy, X11 forwarding, or agent
@@ -105,17 +111,19 @@ atomic change → structured result) without becoming a workflow engine.
 dissection (exception blocks, presets, line windows) without wrapping Unix
 grep/journalctl as a new verb. `sshx login` is a human-only TTY escape hatch
 onto a named host (optional `--sudo` privileged login shell); it is not part
-of the Agent/MCP contract. The
-stdio MCP server (`sshx mcp`) is a thin adapter over the same contract: tools
-map 1:1 to CLI verbs, results are the CLI's versioned JSON, every call is a
-one-shot child invocation audited with `entry=mcp`, and password management is
-never exposed as a tool. The frozen v1 schemas, exit codes, `error_kind`
+of the Agent/MCP contract. `sshx docker` can publish an image, deploy a
+selected Compose service, and independently verify its current state.
+The stdio MCP server (`sshx mcp`) exposes a selected set of CLI operations.
+Every exposed tool calls the CLI once, returns its versioned JSON, and records
+`entry=mcp`. Docker operations are CLI-only. Human login and credential
+management are also excluded from MCP. The frozen v1 schemas, exit codes, `error_kind`
 values, and compatibility policy are documented in
 [docs/contract.md](docs/contract.md).
 
-**Convergence test:** every new sshx feature must remove an Agent judgment, not
-add a command the Agent has to learn. Absorb remote tax (host, credential,
-sudo, timeout, error class, backup). Do not wrap local Unix tools as new verbs.
+**Convergence test:** name the repeated remote decision, failure or verification
+step the new feature handles, and how a caller can observe the result. Prefer
+existing verbs when their plan, risk and output contracts fit. A new action
+can be justified by a distinct effect or evidence requirement.
 
 ## 4. Architecture
 
@@ -142,6 +150,7 @@ internal/app/             → CLI surface (argument parsing, routing, sub-comman
   text.go                 → sshx text: bounded remote text/log dissection
   ros.go                  → RouterOS commands/workflows; shared transport and file evidence
   ros_lifecycle.go        → ROS operation metadata and shared execution/file adapters
+  docker.go               → Docker CLI actions, plans, results and audit evidence
   login.go                → sshx login: human TTY session, optional sudo privileged shell
   mcp.go                  → sshx mcp: stdio MCP server; tools self-exec sshx as one-shot children
 internal/execution/       → versioned request/result model, selectors, executor
@@ -152,6 +161,7 @@ internal/skillinstall/    → conflict-safe, atomic Agent skill installation
 internal/sqlsafe/         → fail-closed SQL classification, policy gates, transactional backup decisions, psql/sqlite3 assembly
 internal/textsafe/        → lexical presets, exception blocks, redaction, bounded text scan
 internal/ros/             → RouterOS parsing/encoding and diagnostics (raw bytes remain raw)
+internal/dockerops/       → image transfer, single-service deployment and read-only verification
 internal/sshclient/       → SSH/SFTP core
   client.go               → SSHClient: dial, auth, exec, SFTP, sudo-over-stdin
   remote_state.go         → restrictive atomic remote observation I/O
@@ -179,6 +189,7 @@ skills/                  → canonical Agent skill plus its embedded asset packa
 | `sql`      | `sshx sql ... "<statement>"`              | guarded SQL via remote psql or sqlite3  |
 | `apply`    | `sshx apply --path= --from=`              | guarded single-file remote replace      |
 | `text`     | `sshx text --path= / --journal=`          | bounded remote text/log dissection      |
+| `docker`   | `sshx docker push/deploy/verify`          | publish an image, update or verify one service |
 | `login`    | `sshx login <name> [--sudo]`              | human interactive TTY session           |
 | `mcp`      | `sshx mcp`                                | stdio MCP server; one child per tool call |
 | `audit`    | `sshx audit query/export`                 | read-only audit trail query/export      |
@@ -339,9 +350,9 @@ tests.
    also blocked and redirected to `sshx sql`; availability probes such as
    `which psql` and `psql --version` stay allowed. The validator is a
    guardrail against mistakes, **not** a security sandbox.
-6. **Auth order.** SSH key first; password fallback happens only when an SSH
-   login password is already provided (for example through `SSH_PASSWORD`).
-   Keyring passwords are for sudo auto-fill, not ordinary SSH login.
+6. **Auth order.** Try the configured SSH key before reading a fallback
+   password. SSH login can use `SSH_PASSWORD` or the explicit
+   `--ssh-password-key` / `ssh_password_key` reference.
    `--no-key`/`SSH_DISABLE_KEY` forces password-only.
 7. **Config file is `0600`** and written atomically.
 8. **Local plugin trust is digest-bound.** New or changed plugins fail closed
@@ -364,9 +375,9 @@ verification for it:
 - **Local filesystem paths vs remote/SFTP paths.** Use local OS path semantics
   only for local files. Remote SFTP paths use slash-separated remote path
   semantics even when sshx is built or run on Windows.
-- **SSH login password vs sudo password.** `SSH_PASSWORD` is an SSH login
-  credential. Keyring `password_key` / `SSH_SUDO_KEY` values are sudo secrets
-  unless a future change explicitly introduces a separate SSH password key.
+- **SSH login password vs sudo password.** `ssh_password_key` selects the SSH
+  login secret. `sudo_password_key`, its legacy alias `password_key`, and
+  `SSH_SUDO_KEY` select the sudo secret. Keep these roles separate.
 - **Documented behavior vs implemented behavior.** If README, `usage.go`,
   `skills/sshx/SKILL.md`, or `docs/roadmap.md` says a behavior exists, verify
   the code path actually implements it.
@@ -481,7 +492,9 @@ Items must respect the boundaries in §3.
 
 **Near-term**
 
-- ⬜ Raise test coverage across `internal/app` and `internal/sshclient`.
+- ⬜ Extend independent state verification from Docker to file publication,
+  then named RouterOS objects. Measure unrelated trust-record invalidations
+  before narrowing plan binding. Acceptance examples are in the roadmap.
 - ⬜ Host config UX: richer `--host-list` output and edit ergonomics
   (tags/groups already ship with multi-host selectors).
 - ⬜ Better `--password-list` discovery and consistent keyring key naming.
@@ -522,7 +535,7 @@ MCP), tunneling, or a GUI is explicitly **rejected** unless the mission in
 When working in this repo:
 
 1. **Stay within the mission.** Re-read §3 before adding features. Default to a
-   smaller change. Never introduce a daemon, a connection pool, an HTTP/SSE
+   smaller change. Never introduce a daemon, a cross-invocation connection pool, an HTTP/SSE
    protocol server, tunneling, or a GUI.
 2. **Hold the toolchain line.** Keep `go.mod` at `go 1.26.11`. If a dependency
    forces a newer directive, pin an older compatible version instead of bumping

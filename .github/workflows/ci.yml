@@ -163,6 +163,14 @@ jobs:
           SSHX_E2E_NATIVE_SUDO: ${{ runner.os == 'Linux' && '1' || '0' }}
         run: go test -v -count=1 ./tests/e2e
 
+      - name: Run Docker deployment and verification E2E
+        if: runner.os == 'Linux'
+        env:
+          SSHX_E2E_REAL_DOCKER: "1"
+        run: |
+          docker pull docker:28-cli
+          go test -v -count=1 ./tests/e2e -run '^TestDockerVerifyAfterLostAcknowledgement$'
+
       - name: Remove disposable native sudo policies
         if: always() && runner.os == 'Linux'
         shell: bash

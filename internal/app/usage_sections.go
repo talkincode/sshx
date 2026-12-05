@@ -32,6 +32,7 @@ Usage:
   sshx ros -h=<host> [options] <cmd...>           # MikroTik RouterOS over SSH
   sshx docker push -h=<host> IMAGE:TAG             # Stream a local Docker image over SSH
   sshx docker deploy -h=<host> IMAGE:TAG --compose=PATH --service=NAME
+  sshx docker verify -h=<host> IMAGE:TAG --image-id=SHA256 --compose=PATH --service=NAME
   sshx apply -h=<host> --path=<remote> --from=<local>  # Guarded remote file apply
   sshx text -h=<host> --path=<remote> [options]   # Bounded remote text/log dissection
   sshx login <name> [--sudo]                      # Human interactive login (TTY required)
@@ -506,23 +507,27 @@ const usageDocker = `
 Docker Image Push and Compose Deploy:
   sshx docker push -h=<host> IMAGE:TAG [options]
   sshx docker deploy -h=<host> IMAGE:TAG --compose=/absolute/compose.yaml --service=NAME [options]
+  sshx docker verify -h=<host> IMAGE:TAG --image-id=SHA256 --compose=/absolute/compose.yaml --service=NAME [options]
 
-  Select one tagged, single-platform image in the local Docker store. The
+  Push and deploy select one tagged, single-platform image in the local Docker store. The
   Linux target must have Docker access and a matching platform. A verified
   image already present on the target skips the transfer. A conflicting
   destination tag fails without replacing the tag.
 
-  --compression=none|gzip  SSH stream encoding (default none)
-  --image-id=SHA256        Require the given image config ID and allow plan binding
+  --compression=none|gzip  SSH stream encoding for push/deploy (default none)
+  --image-id=SHA256        Pin the image config ID (required for verify)
   --sudo                   Run remote Docker commands through noninteractive sudo
   --compose=PATH           Absolute path to an existing remote Compose file
-  --service=NAME           Update only this service in that project
+  --service=NAME           Select one service in that project
   --image-var=NAME         Set IMAGE or an uppercase *_IMAGE for this Compose invocation
-  --wait-timeout=DURATION  Compose readiness wait in whole seconds (default 60s)
+  --wait-timeout=DURATION  Deploy readiness wait in whole seconds (default 60s)
 
   The service's rendered image reference must match IMAGE:TAG. Compose
   uses the loaded image without building or pulling. The result verifies the
   running containers' image IDs and distinguishes healthy from running.
+  Verify is a fresh, read-only check using the expected ID, with no local
+  Docker requirement. Pass the same --image-var used for deploy, if any.
+  Verify also reports the default Compose image without that override.
   A dry-run lists planned inputs without launching Docker or connecting.
   See docker.outcome in --json for the stage evidence, bytes and timings.
 `

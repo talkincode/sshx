@@ -797,7 +797,7 @@ func fillDryRunEffects(config *sshclient.Config, plan *dryRunPlan) {
 		plan.WouldConnect = canProceed
 		plan.WouldExecute = canProceed
 		plan.WouldReadSecret = canProceed && (config.SSHPasswordKey != "" || plan.UsesSudo && config.SudoKey != "")
-		plan.WouldMutateRemote = canProceed
+		plan.WouldMutateRemote = canProceed && config.DockerAction != "verify"
 	case "text":
 		plan.WouldConnect = canProceed
 		plan.WouldExecute = canProceed

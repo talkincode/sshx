@@ -29,6 +29,7 @@ func fixtureImage() Image {
 type expectedCall struct {
 	command string
 	result  sshclient.ExecResult
+	err     error
 }
 
 type scriptedRemote struct {
@@ -43,7 +44,7 @@ func (r *scriptedRemote) RunCommandWithInput(command string, _ []byte) (sshclien
 	next := r.calls[0]
 	r.calls = r.calls[1:]
 	require.Contains(r.t, command, next.command)
-	return next.result, nil
+	return next.result, next.err
 }
 
 func (r *scriptedRemote) RunSudoCommandWithInput(command string, input []byte) (sshclient.ExecResult, error) {

@@ -16,7 +16,7 @@ func parseDockerArgs(config *sshclient.Config, args []string) {
 	config.Mode = "docker"
 	config.DockerCompress = "none"
 	if len(args) == 0 {
-		config.ArgumentError = "specify docker push or docker deploy"
+		config.ArgumentError = "specify docker push, docker deploy, or docker verify"
 		return
 	}
 	config.DockerAction = args[0]
@@ -83,6 +83,10 @@ func parseDockerArgs(config *sshclient.Config, args []string) {
 			}
 			config.DockerWait = duration
 		case hasValue && key == "--compression":
+			if config.DockerAction == "verify" {
+				config.ArgumentError = "--compression is only supported by docker push and docker deploy"
+				return
+			}
 			if value != "none" && value != "gzip" {
 				config.ArgumentError = "--compression must be none or gzip"
 				return
@@ -119,6 +123,8 @@ func dockerAction(config *sshclient.Config) string {
 		return "docker-push"
 	case "deploy":
 		return "docker-deploy"
+	case "verify":
+		return "docker-verify"
 	default:
 		return "docker"
 	}
@@ -138,12 +144,20 @@ func validateDockerConfig(config *sshclient.Config) error {
 		if config.DockerCompose != "" || config.DockerService != "" || config.DockerImageVar != "" || config.DockerWait != 0 {
 			return fmt.Errorf("use docker deploy with Compose options")
 		}
-	case "deploy":
+	case "deploy", "verify":
 		if config.DockerCompose == "" || config.DockerService == "" {
-			return fmt.Errorf("docker deploy requires --compose=<absolute-remote-path> and --service=<name>")
+			return fmt.Errorf("docker %s requires --compose=<absolute-remote-path> and --service=<name>", config.DockerAction)
+		}
+		if config.DockerAction == "verify" {
+			if config.DockerImageID == "" {
+				return fmt.Errorf("docker verify requires --image-id=<sha256 digest>")
+			}
+			if config.DockerWait != 0 {
+				return fmt.Errorf("--wait-timeout is only supported by docker deploy")
+			}
 		}
 	default:
-		return fmt.Errorf("specify docker push or docker deploy")
+		return fmt.Errorf("specify docker push, docker deploy, or docker verify")
 	}
 	if config.Timeout < 0 {
 		return fmt.Errorf("invalid --timeout value")
@@ -207,15 +221,19 @@ func HandleDocker(config *sshclient.Config, audit *auditRecorder) (err error) {
 	finish := func(auth sshclient.AuthMethod, phase string, operationErr error) error {
 		return finishDocker(config, audit, op, start, auth, phase, operationErr)
 	}
-	image, err := dockerops.Prepare(config.Context, config.DockerImage)
-	if err != nil {
-		return finish(sshclient.AuthMethodUnknown, "inspect_local_image", err)
-	}
-	op.Platform = image.Platform
-	if config.DockerImageID != "" && image.ID != config.DockerImageID {
-		return finish(sshclient.AuthMethodUnknown, "inspect_local_image", &execution.BoundaryError{
-			Kind: execution.ErrorKindPrecondition, Message: fmt.Sprintf("local %s resolves to %s, want %s", image.Reference, image.ID, config.DockerImageID),
-		})
+	image := dockerops.Image{Reference: config.DockerImage, ID: config.DockerImageID}
+	if config.DockerAction != "verify" {
+		localImage, prepareErr := dockerops.Prepare(config.Context, config.DockerImage)
+		if prepareErr != nil {
+			return finish(sshclient.AuthMethodUnknown, "inspect_local_image", prepareErr)
+		}
+		op.Platform = localImage.Platform
+		if image.ID != "" && localImage.ID != image.ID {
+			return finish(sshclient.AuthMethodUnknown, "inspect_local_image", &execution.BoundaryError{
+				Kind: execution.ErrorKindPrecondition, Message: fmt.Sprintf("local %s resolves to %s, want %s", image.Reference, localImage.ID, image.ID),
+			})
+		}
+		image = localImage
 	}
 	if config.DockerUseSudo && config.SudoKey != "" {
 		config.SudoPasswordSource = func() (string, error) {
@@ -234,6 +252,12 @@ func HandleDocker(config *sshclient.Config, audit *auditRecorder) (err error) {
 	}
 
 	options := dockerOptions(config)
+	if config.DockerAction == "verify" {
+		outcome, operationErr := dockerops.Verify(client, image, options)
+		op.Outcome = &outcome
+		return finish(client.AuthMethodUsed(), outcome.Stage, operationErr)
+	}
+
 	previous := time.Now()
 	options.Progress = func(bytesSent int64) {
 		if now := time.Now(); now.Sub(previous) >= time.Second {
@@ -254,7 +278,16 @@ func finishDocker(config *sshclient.Config, audit *auditRecorder, op *dockerOper
 	exitCode := -1
 	kind := execution.Classify(operationErr)
 	outcome := op.Outcome
-	if outcome != nil {
+	if outcome != nil && config.DockerAction == "verify" {
+		completion = outcome.Completion
+		switch {
+		case outcome.ReadStarted || outcome.ReadExitObserved:
+			*executed = true
+		case outcome.ReadAttempted:
+			executed = nil
+		}
+		verified = outcome.DeployVerified
+	} else if outcome != nil {
 		switch {
 		case outcome.Attempted && outcome.Completion == execution.CompletionUnknown:
 			completion, change, executed = execution.CompletionUnknown, "unknown", nil
@@ -313,7 +346,14 @@ func finishDocker(config *sshclient.Config, audit *auditRecorder, op *dockerOper
 	if operationErr != nil {
 		return fmt.Errorf("failed to %s Docker image at %s (completion %s): %s", config.DockerAction, phase, completion, redactError(operationErr))
 	}
-	if op.Service == "" {
+	if config.DockerAction == "verify" {
+		fmt.Printf("Verified %s on %s (container image %s, %s)\n", op.Service, config.Host, outcome.ImageID, outcome.Health)
+		if outcome.ComposeImage == "" {
+			fmt.Printf("Default Compose image: %s\n", outcome.ComposeImageStatus)
+		} else {
+			fmt.Printf("Default Compose image: %s (%s)\n", outcome.ComposeImage, outcome.ComposeImageStatus)
+		}
+	} else if op.Service == "" {
 		fmt.Printf("Verified %s on %s (%d bytes sent)\n", op.Image, config.Host, outcome.BytesSent)
 	} else {
 		fmt.Printf("Deployed %s to %s on %s (%d bytes sent, %s)\n", op.Image, op.Service, config.Host, outcome.BytesSent, outcome.Health)

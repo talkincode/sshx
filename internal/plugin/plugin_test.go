@@ -284,6 +284,7 @@ func TestDockerTemplateDiscoversComposeMetadataWithoutEnvironmentValues(t *testi
 	requirePOSIXCollector(t)
 	root := t.TempDir()
 	t.Setenv("SSHX_HOME", root)
+	t.Setenv("TMPDIR", root)
 	secretFixture := "registry-secret-fixture" // #nosec G101 -- verifies that collectors do not expose secret-bearing inputs.
 	t.Setenv("DOCKER_REGISTRY_AUTH", secretFixture)
 	if err := os.WriteFile(filepath.Join(root, ".env"), []byte("TOKEN="+secretFixture+"\n"), 0o600); err != nil {
@@ -325,6 +326,10 @@ esac
 	if err := os.WriteFile(dockerPath, []byte(fakeDocker), 0o700); err != nil { // #nosec G306 -- executable test fixture.
 		t.Fatal(err)
 	}
+	noisyRM := []byte("#!/bin/sh\nprintf '%s\\n' 'moved to trash'\n")
+	if err := os.WriteFile(filepath.Join(binDir, "rm"), noisyRM, 0o700); err != nil { // #nosec G306 -- executable test fixture.
+		t.Fatal(err)
+	}
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	if _, err := Create(CreateOptions{ID: "docker.environment", Template: "docker", Privilege: "optional"}); err != nil {
 		t.Fatal(err)
@@ -332,6 +337,10 @@ esac
 	_, result, _, err := Test("docker.environment", "")
 	if err != nil {
 		t.Fatalf("Test() error = %v", err)
+	}
+	leftovers, err := filepath.Glob(filepath.Join(root, "sshx-docker-*"))
+	if err != nil || len(leftovers) != 0 {
+		t.Fatalf("collector temporary directories = %v, glob err = %v", leftovers, err)
 	}
 	containers, ok := result.Facts["containers"].([]any)
 	if !ok || len(containers) != 1 {

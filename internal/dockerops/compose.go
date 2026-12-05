@@ -2,6 +2,7 @@ package dockerops
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path"
 	"regexp"
@@ -20,13 +21,19 @@ type Container struct {
 }
 
 var containerIDPattern = regexp.MustCompile(`^[a-f0-9]{12,64}$`)
+var errInvalidComposeConfig = errors.New("remote Compose configuration is not valid JSON")
+var errNoComposeService = errors.New("remote Compose file has no service")
 
 const containerFormat = `{{.Id}} {{.Image}} {{.State.Status}} {{with index .State "Health"}}{{.Status}}{{else}}none{{end}} {{if eq (index .Config.Labels "com.docker.compose.oneoff") "True"}}oneoff{{else}}service{{end}}`
 
 func (o *operation) compose(arguments string) string {
+	return o.composeWithImage(arguments, o.opts.ImageVariable)
+}
+
+func (o *operation) composeWithImage(arguments, imageVariable string) string {
 	command := "cd " + quote(path.Dir(o.opts.ComposeFile)) + " && "
-	if o.opts.ImageVariable != "" {
-		command += "env " + quote(o.opts.ImageVariable+"="+o.image.Reference) + " "
+	if imageVariable != "" {
+		command += "env " + quote(imageVariable+"="+o.image.Reference) + " "
 	}
 	return command + "docker compose --file " + quote(o.opts.ComposeFile) + " " + arguments
 }
@@ -61,25 +68,35 @@ func (o *operation) preflightCompose() error {
 	return nil
 }
 
-func (o *operation) checkComposeImage() error {
-	res, runErr := o.read(o.compose("config --format json " + quote(o.opts.Service)))
+type composeService struct {
+	Image    string `json:"image"`
+	Platform string `json:"platform"`
+}
+
+func (o *operation) resolveComposeService(imageVariable string) (composeService, error) {
+	res, runErr := o.read(o.composeWithImage("config --format json "+quote(o.opts.Service), imageVariable))
 	if err := commandError(res, runErr, "resolve remote Compose service configuration"); err != nil {
-		return err
+		return composeService{}, err
 	}
 	var project struct {
-		Services map[string]struct {
-			Image    string `json:"image"`
-			Platform string `json:"platform"`
-		} `json:"services"`
+		Services map[string]composeService `json:"services"`
 	}
 	// Unmarshalling errors can quote values from environment expansion. Keep
 	// the complete config, including error snippets, out of user-facing output.
 	if json.Unmarshal([]byte(res.Stdout), &project) != nil {
-		return fmt.Errorf("remote Compose configuration is not valid JSON")
+		return composeService{}, errInvalidComposeConfig
 	}
 	service, ok := project.Services[o.opts.Service]
 	if !ok {
-		return fmt.Errorf("remote Compose file has no service %s", o.opts.Service)
+		return composeService{}, fmt.Errorf("%w %s", errNoComposeService, o.opts.Service)
+	}
+	return service, nil
+}
+
+func (o *operation) checkComposeImage() error {
+	service, err := o.resolveComposeService(o.opts.ImageVariable)
+	if err != nil {
+		return err
 	}
 	if ValidateReference(service.Image) != nil || normalizedReference(service.Image) != normalizedReference(o.image.Reference) {
 		return dockerError(execution.ErrorKindPrecondition, "remote Compose service %s must resolve to image %s", o.opts.Service, o.image.Reference)
@@ -165,10 +182,15 @@ func (o *operation) serviceContainers() ([]Container, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
+	pending := make(map[string]bool, len(ids))
 	for _, id := range ids {
 		if !containerIDPattern.MatchString(id) {
 			return nil, fmt.Errorf("remote Compose returned an invalid container ID")
 		}
+		if pending[id] {
+			return nil, dockerError(execution.ErrorKindProtocol, "remote Compose listed a container more than once")
+		}
+		pending[id] = true
 	}
 	res, runErr = o.read("docker container inspect --format " + quote(containerFormat) + " " + strings.Join(ids, " "))
 	if err := commandError(res, runErr, "inspect remote Compose service containers"); err != nil {
@@ -179,7 +201,13 @@ func (o *operation) serviceContainers() ([]Container, error) {
 	for line := range strings.SplitSeq(strings.TrimSpace(res.Stdout), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) != 5 || !containerIDPattern.MatchString(fields[0]) || !imageIDPattern.MatchString(fields[1]) {
-			return nil, fmt.Errorf("remote Docker returned invalid container state")
+			return containers, fmt.Errorf("remote Docker returned invalid container state")
+		}
+		if !takeContainerID(pending, fields[0]) {
+			return containers, dockerError(execution.ErrorKindProtocol, "remote Docker inspection did not identify the requested containers")
+		}
+		if !recognizedContainerState(fields[2], fields[3], fields[4]) {
+			return containers, dockerError(execution.ErrorKindProtocol, "remote Docker returned unrecognized container state")
 		}
 		if fields[4] == "oneoff" {
 			continue
@@ -189,16 +217,52 @@ func (o *operation) serviceContainers() ([]Container, error) {
 			var err error
 			_, configID, err = o.inspectImage(fields[1])
 			if err != nil {
-				return nil, err
+				return containers, err
 			}
 			if configID == "" {
-				return nil, fmt.Errorf("cannot identify Docker image used by remote container %s", fields[0])
+				return containers, fmt.Errorf("cannot identify Docker image used by remote container %s", fields[0])
 			}
 			images[fields[1]] = configID
 		}
 		containers = append(containers, Container{ID: fields[0], ImageID: configID, Status: fields[2], Health: fields[3]})
 	}
+	if len(pending) != 0 {
+		return containers, dockerError(execution.ErrorKindProtocol, "remote Docker returned incomplete container state")
+	}
 	return containers, nil
+}
+
+// Compose can return shortened IDs. Match each inspected ID exactly once,
+// irrespective of row order, without scanning the entire list per container.
+func takeContainerID(pending map[string]bool, observed string) bool {
+	match := ""
+	for n := 12; n <= len(observed); n++ {
+		if pending[observed[:n]] {
+			if match != "" {
+				return false
+			}
+			match = observed[:n]
+		}
+	}
+	if match == "" {
+		return false
+	}
+	delete(pending, match)
+	return true
+}
+
+func recognizedContainerState(status, health, role string) bool {
+	switch status {
+	case "created", "restarting", "running", "removing", "paused", "exited", "dead":
+	default:
+		return false
+	}
+	switch health {
+	case "none", "healthy", "unhealthy", "starting":
+	default:
+		return false
+	}
+	return role == "oneoff" || role == "service"
 }
 
 func serviceHealth(containers []Container) string {
