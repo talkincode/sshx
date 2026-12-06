@@ -335,6 +335,18 @@ sshx -h=prod-web --json "systemctl is-active nginx"
 `timeout`、`auth`、`host_key`、`connect`、`blocked`、`exit_missing`、`config`、`error`
 之一），因此始终可以与"远程命令恰好退出 255"区分开来。
 
+### 核验回执丢失的文件发布
+
+覆盖已有文件前，记录远端的 `observed_sha256` 和待发布文件的 SHA-256。如果 apply 或上传回执丢失，重新读取同一个目的文件，比对这两个摘要。
+
+```bash
+sshx file verify -h=prod-web --path=/srv/app/settings.json --json
+sshx file verify -h=prod-web --path=/srv/app/settings.json \
+  --before-sha256="$BEFORE" --after-sha256="$AFTER" --json
+```
+
+第一条不带摘要，采集发布前的基线。第二条用 `file_state` 区分预期新内容（`new`）、原内容（`old`）、两者均不匹配（`diverged`）和当前读不到（`unreadable`）。核验使用 SSH 用户本身的读取权限，目标文件保持只读。[摘要计算与完整示例](docs/zh/sftp.md#独立核验已发布的文件)
+
 ### 直传 Docker 镜像、部署和核验 Compose 服务
 
 ```bash

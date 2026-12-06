@@ -23,7 +23,8 @@ session-bound nested SSH (ProxyJump-style) and die with the process.
 - Fan out one action to a bounded host set with `--group` / `--tag` / `--targets`.
 - Upload/download a file or list/make/remove remote paths over SFTP.
 - [Push a Docker image, deploy or verify a Compose service](#docker-image-push-and-compose-deployment).
-- Replace one remote regular file with `sshx apply` (hash precondition, backup, atomic write).
+- Replace one remote regular file with `sshx apply`. Use `sshx file verify`
+  for a fresh read after a lost apply or upload acknowledgement.
 - Manage frequently used hosts by short name (`~/.sshx/settings.json`).
 - Store SSH or sudo passwords in the OS keyring, or in an explicit write-only local vault on headless hosts.
 - Run one guarded SQL statement against a remote PostgreSQL (plain or Dockerized),
@@ -631,6 +632,22 @@ sshx apply -h=prod-web --path=/etc/nginx/nginx.conf --from=./nginx.conf \
   readback failure remains `executed=true` / `change_state=changed`.
   Missing rename acknowledgement leaves both execution and change uncertain.
   `replace_method` names the actual publication primitive.
+
+Before replacing an existing file, capture its `observed_sha256` with
+`sshx file verify -h=prod-web --path=/srv/app/settings.json --json` and save
+the intended payload digest. After an uncertain apply or upload, pass both
+digests in a new, read-only call on the same destination.
+
+```bash
+sshx file verify -h=prod-web --path=/srv/app/settings.json \
+    --before-sha256="$BEFORE" --after-sha256="$AFTER" --json
+```
+
+Read top-level `file_state`. `new` confirms the desired bytes. `old` finds
+the prior bytes. On `diverged`, inspect the unexpected content before another
+write. On `unreadable`, read `error_kind` and preserve the original uncertainty.
+Keep the new execution ID and audit evidence separate from the original write.
+The check uses the SSH user's SFTP read permission, even after privileged apply.
 
 ## SFTP file operations
 

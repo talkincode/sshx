@@ -43,6 +43,8 @@ MCP 对应 `stage_dir`，同样要求 sudo。参见 [执行安全说明](../exec
 | 发布已确认，必需回读失败 | `executed=true`、`completion=completed`、`change_state=changed`；操作验证失败 |
 | rename 确认丢失 | `executed=null`、`completion=unknown`、`change_state=unknown`；先检查再重试 |
 
+apply 回执丢失时，可用 `sshx file verify` 核验同一绝对目标路径，传入已知的写前摘要和预期 payload 摘要。本次观察单独审计，原 apply 回执保留当时的完成状态。即使此前的 apply 使用了 `--sudo`，核验也取决于 SSH 用户当前的 SFTP 读取权限。[单文件核验示例](sftp.md#独立核验已发布的文件)
+
 尝试发布时，`replace_method` 标明 `posix_rename`、`sftp_rename` 或特权
 `same_directory_mv`；不能推断比报告方法更强的原语保证。
 

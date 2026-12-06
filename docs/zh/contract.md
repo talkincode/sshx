@@ -33,7 +33,23 @@ flag、退出码、`error_kind` 的含义，都是破坏性变更。
 - 破坏性变更需要新 schema（如 `sshx.result.v2`），并提供 N-1 支持窗口：
   新 schema 发布后，直到再下一个 sshx 主版本之前，旧 schema 仍要发出或接受。
 - `--json` 的 stdout 必须是机器文档。人类日志走 stderr。
-- MCP 为选定的 CLI 操作提供工具，并原样返回其 JSON。[MCP 工具清单](mcp.md#工具)记录具体映射。Docker 动作通过 CLI 调用。
+- MCP 为选定的 CLI 操作提供工具，并原样返回其 JSON。Docker 动作及 `file verify` 通过 CLI 调用。[MCP 工具清单](mcp.md#工具)
+
+### 文件内容核验
+
+`sshx file verify` 经 SFTP 读取一个普通文件，结果在 JSON 顶层返回 `file_state`。两个对比参数均省略时采集当前摘要。需要对比时，同时传入 64 位十六进制的 `--before-sha256` 与 `--after-sha256`，在结果中对应 `before_sha256` 和 `expected_sha256`。读到可靠摘要时返回 `observed_sha256`。
+
+| `file_state` | 观察结果 | 进程退出码 |
+| --- | --- | --- |
+| `observed` | 已采集摘要，未请求比较 | 0 |
+| `new` | 匹配预期新内容，包括前后摘要相同的情形 | 0 |
+| `old` | 只匹配旧内容 | 255，`verification_failed` |
+| `diverged` | 与两个摘要均不相符 | 255，`verification_failed` |
+| `unreadable` | 无法取得可靠摘要 | 255，原因见 `error_kind` |
+
+`verified=true` 要求摘要与预期新内容匹配。只采集基线可以成功并返回 `verified=false`。`unreadable` 时可按 `error_kind` 区分 `not_found`、`permission_denied`、`not_regular`（如最终路径是符号链接）、`file_changed`、其他 `remote_io`、`timeout` 和 `cancelled`。
+
+`change_state=unchanged` 描述核验调用自身。SFTP 读取可能无法察觉大小、修改时间都相同的并发改写。摘要只描述读到的字节，无法确定谁写过文件或此前某次发布是否发生。原发布操作保留自己的完成状态。[SFTP 核验示例](sftp.md#独立核验已发布的文件)
 
 ### Docker 服务核验
 

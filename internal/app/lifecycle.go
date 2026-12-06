@@ -93,6 +93,12 @@ func reportPlanFailure(config *sshclient.Config, audit *auditRecorder, err error
 		result["docker"] = newDockerOperation(config)
 		result["executed"] = false
 		result["change_state"] = "unchanged"
+	case "file":
+		result["action"] = "file-verify"
+		result["remote_path"] = config.RemotePath
+		result["file_state"] = "unreadable"
+		result["executed"] = false
+		result["change_state"] = "unchanged"
 	case "inspect":
 		result["capability"] = config.InspectCapability
 	case "text":
@@ -226,6 +232,9 @@ func finalizeLifecycle(config *sshclient.Config, value any) (map[string]json.Raw
 		}
 		if action == "docker" {
 			action, useSudo = dockerAction(config), config.DockerUseSudo
+		}
+		if action == "file" {
+			action = "file-verify"
 		}
 		meta.Risk, meta.Effects = execution.ClassifyRisk(action, config.Command, useSudo)
 	}

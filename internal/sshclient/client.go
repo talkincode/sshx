@@ -267,6 +267,10 @@ type Config struct {
 	ApplyBackupDir    string
 	ApplyUseSudo      bool
 
+	// File verification fields (Mode == "file").
+	FileBeforeSHA256 string
+	FileAfterSHA256  string
+
 	// Text dissection fields (Mode == "text").
 	TextJournal      string
 	TextSince        string

@@ -176,7 +176,7 @@ func RunContext(ctx context.Context, args []string) (err error) {
 	}
 
 	if remoteOperation(config) {
-		if config.Mode == "apply" && config.Timeout == 0 {
+		if (config.Mode == "apply" || config.Mode == "file") && config.Timeout == 0 {
 			config.Timeout = 60 * time.Second
 		}
 		prepared, prepareErr := prepareOperation(config)
@@ -229,6 +229,10 @@ func RunContext(ctx context.Context, args []string) (err error) {
 			config.Timeout = 60 * time.Second
 		}
 		return HandleApply(config, audit)
+	}
+
+	if config.Mode == "file" {
+		return handleFileVerify(config, audit)
 	}
 
 	if config.Mode == "docker" {

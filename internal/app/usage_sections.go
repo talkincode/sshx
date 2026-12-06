@@ -34,6 +34,7 @@ Usage:
   sshx docker deploy -h=<host> IMAGE:TAG --compose=PATH --service=NAME
   sshx docker verify -h=<host> IMAGE:TAG --image-id=SHA256 --compose=PATH --service=NAME
   sshx apply -h=<host> --path=<remote> --from=<local>  # Guarded remote file apply
+  sshx file verify -h=<host> --path=<remote> [--before-sha256=HEX --after-sha256=HEX]
   sshx text -h=<host> --path=<remote> [options]   # Bounded remote text/log dissection
   sshx login <name> [--sudo]                      # Human interactive login (TTY required)
   sshx mcp                                        # Serve the execution contract over stdio (MCP)
@@ -530,6 +531,20 @@ Docker Image Push and Compose Deploy:
   Verify also reports the default Compose image without that override.
   A dry-run lists planned inputs without launching Docker or connecting.
   See docker.outcome in --json for the stage evidence, bytes and timings.
+`
+
+const usageFileVerify = `
+Remote File Verification:
+  sshx file verify -h=<host> --path=<remote-file> --json
+  sshx file verify -h=<host> --path=<remote-file> --before-sha256=HEX --after-sha256=HEX --json
+
+  Read one regular file over SFTP using the SSH user's permissions. Omit both
+  digests to record the SHA-256 before publishing. Supply both digests to check
+  the current bytes after apply or upload, including after a lost response.
+  JSON file_state values: observed, new, old, diverged, unreadable.
+  Only observed and new exit successfully. Read failures include error_kind.
+  The command returns digests and creates its own audit record. It does not
+  download a local file, change the remote file, or replay the original write.
 `
 
 const usageApply = `
