@@ -181,11 +181,10 @@ Agent / 自动化 / 人类运维者
 
 ### 下一阶段优先级
 
-Docker 首先覆盖回执丢失后的只读复核。接下来按用户需要做的判断依次验证以下方向。
+Docker 已支持回执丢失后的独立复核。`sshx file verify` 将相同的处理方式用于 apply 和 SFTP 发布的单个普通文件。调用方可在发布前采集摘要，随后按旧摘要与预期新摘要比较。结果区分旧内容、预期新内容、两者均不匹配和当前读不到。[文件核验契约](zh/contract.md#文件内容核验)
 
-1. **文件发布后的状态。** 为 `apply` 和 SFTP 比较发布前摘要、预期新摘要和独立读回结果，区分仍是旧内容、已是新内容、出现第三方内容、当前读不到。以一次发布中断后的读回为验收样例。
-2. **RouterOS 命名对象的变更。** 为有稳定名称的对象记录目标身份及选定属性，在执行前后比较同一对象。先用一项真实设备支持的属性验证成功、未变、对象缺失和读取失败四种结果。
-3. **已审阅计划的失效频率。** 先统计无关 `known_hosts` 记录变更触发 `plan_mismatch` 的频率。若确实影响使用，再研究只绑定目标和各跳板相关的信任记录，并验证目标或任一跳板变化仍会拒绝执行。
+1. **RouterOS 命名对象的变更。** 为有稳定名称的对象记录目标身份及选定属性，在执行前后比较同一对象。先用一项真实设备支持的属性验证成功、未变、对象缺失和读取失败四种结果。
+2. **已审阅计划的失效频率。** 先统计无关 `known_hosts` 记录变更触发 `plan_mismatch` 的频率。若确实影响使用，再研究只绑定目标和各跳板相关的信任记录，并验证目标或任一跳板变化仍会拒绝执行。
 
 ### 持续方向
 
@@ -277,6 +276,7 @@ issue #71 的新增边界、验证状态及外部前提单列在后面的证据�
 | 可解释执行治理 | 高 | 是 | 可能 | ✅ run 契约 dry-run/digest/intent/bypass_reason | ✅ blocked、uncertain completion、typed error.kind | ✅ SSH login vs sudo key 分离 | ✅ completion 指导 verify_first/unsafe | `tests/e2e/run_e2e_test.go`、`internal/app/run.go`、`internal/execution` |
 | 受控 SQL 执行（SQLite） | 高 | 是 | 是，远端库 | sqlite3 可用时：只读查询与带备份 UPDATE | 直连客户端阻断、ATTACH 分类拒绝、缺路径 | operator SSH 密码角色；非完整 DB 权限矩阵 | UPDATE 前 CSV 可还原旧值；不等于全部失败注入 | `tests/e2e/sql_sqlite_e2e_test.go`、`internal/sqlsafe/*_test.go`、`internal/app/sql_test.go` |
 | 受控文件 Apply | 高 | 是 | 是，远端文件 | ✅ 创建/覆盖/幂等 | ✅ 哈希不匹配、符号链接、只读端 | ✅ operator/reader | ✅ 覆盖前备份可还原旧值 | `tests/e2e/apply_e2e_test.go`、`internal/app/apply_test.go`、`internal/sshclient/apply_test.go` |
+| 文件发布后独立核验 | 中 | 是 | 目标只读 | 编译 CLI 经 SSH/SFTP 独立读取单个文件，支持基线或新旧摘要比较 | 同长度不同内容、路径缺失、目录、末端符号链接、无读取权限 | operator 发布后由只读 reader 核验，文件权限 000 时拒绝读取 | apply 和 upload 分别在磁盘 rename 后丢失回执。核验读到新内容，原审计仍为 unknown，目标 inode、mtime、目录项保持不变 | `tests/e2e/file_verify_e2e_test.go` |
 | stdio MCP 工具面 | 高 | 是 | 可能，经子进程 | ✅ initialize/tools/list/tools/call 真实执行 | ✅ force 缺 bypass_reason 被拒、非法输入本地拒绝 | ✅ operator 密码角色 | ✅ dry-run 零连接；审计 `entry=mcp` 可追溯 | `tests/e2e/mcp_e2e_test.go`、`internal/app/mcp_test.go` |
 | 审计查询/导出 | 中 | 否 | 查询无写入；导出写本地目标 | ✅ execute → query by run_id | ✅ 空结果 exit 0 | 不适用：本地调用者 | 不改写源审计文件 | `tests/e2e/host_audit_e2e_test.go`、`internal/app/audit_query_test.go` |
 | 受控 SQL（MySQL） | 高 | 是 | 是，远端库 | 编译 CLI 经 SSH 对原生 MySQL 读写 | 原生 reader 拒绝写操作；模拟客户端另测 LOAD DATA / INTO OUTFILE 阻断 | 原生数据库 writer / reader | 原生 CLI 备份回读；独立事务测试覆盖回滚和并发写入 | `tests/e2e/reliability_sql_native_e2e_test.go`、`tests/e2e/sql_mysql_e2e_test.go`、`internal/sqlsafe/real_engine_integration_test.go` |
@@ -286,6 +286,8 @@ issue #71 的新增边界、验证状态及外部前提单列在后面的证据�
 | 单服务 Compose 部署与独立核验 | 高 | 是 | deploy 更新服务，verify 只读 | 编译 CLI 经 SSH 更新已有服务，独立核验实际容器及镜像 | 丢失部署回执、预期镜像不符、运行副本镜像混合 | SSH fixture 放行 operator、拒绝 reader（exit 13） | 部署回执不确定后重新读回，不重复启动，原部署和核验各有审计记录 | `tests/e2e/docker_verify_e2e_test.go`、`internal/dockerops/verify_test.go` |
 
 2026-12-05 在本机运行 `SSHX_E2E_REAL_DOCKER=1 go test ./tests/e2e -run '^TestDockerVerifyAfterLostAcknowledgement$' -count=1 -v` 通过。测试使用独立 loopback SSH 服务、Linux Docker 29.4.0 和 Compose 2.40.3。旧服务实际切到新镜像后丢弃 SSH 退出状态，再禁用核验进程访问本地 Docker。读回覆盖 `healthy`、无健康检查的 `running`、默认 Compose 镜像漂移和混合版本副本。部署与核验共用预装镜像的引擎。Ubuntu CI 已配置此选择器，需有本地 Linux Docker 和 `docker:28-cli` fixture 镜像。
+
+2026-12-06 在本机运行 `go test -race ./tests/e2e -run '^TestFileVerify' -count=3 -v`，三轮均通过，无跳过。使用真实 TCP SSH/SFTP 协议与本机文件系统，覆盖 apply 和 upload 分别丢失发布回执后，由独立只读会话采集新证据。该结果描述单文件内容，无法提供并发写入下的原子快照。
 
 不能据此声称完整平台/引擎验收已通过。任何一级能力不得只以参数解析或组件测试
 作为完成依据；必须补充相应外部边界 E2E，并如实记录不可用环境与未证明的保证。

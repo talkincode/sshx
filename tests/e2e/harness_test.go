@@ -62,6 +62,7 @@ type cliResult struct {
 type serverOptions struct {
 	root             string
 	sftpReadOnly     bool
+	wrapSFTP         func(ssh.Channel) io.ReadWriteCloser
 	authorizedKey    ssh.PublicKey
 	reportedUID      string
 	hostSigner       ssh.Signer
@@ -78,6 +79,7 @@ type testSSHServer struct {
 	listener      net.Listener
 	root          string
 	sftpReadOnly  bool
+	wrapSFTP      func(ssh.Channel) io.ReadWriteCloser
 	connections   atomic.Int64
 	collectorRuns atomic.Int64
 	reportedUID   string
@@ -198,7 +200,7 @@ func startSSHServer(t *testing.T, options serverOptions) *testSSHServer {
 
 	server := &testSSHServer{
 		host: host, port: port, listener: listener,
-		root: options.root, sftpReadOnly: options.sftpReadOnly, reportedUID: options.reportedUID,
+		root: options.root, sftpReadOnly: options.sftpReadOnly, wrapSFTP: options.wrapSFTP, reportedUID: options.reportedUID,
 		execHandler: options.execHandler, directTCPIP: options.directTCPIP,
 	}
 	t.Cleanup(func() { _ = listener.Close() }) //nolint:errcheck // best-effort E2E teardown
@@ -321,7 +323,11 @@ func handleSSHSession(channel ssh.Channel, requests <-chan *ssh.Request, server 
 			if role == "reader" || server.sftpReadOnly {
 				options = append(options, sftp.ReadOnly())
 			}
-			sftpServer, err := sftp.NewServer(channel, options...)
+			var transport io.ReadWriteCloser = channel
+			if server.wrapSFTP != nil {
+				transport = server.wrapSFTP(channel)
+			}
+			sftpServer, err := sftp.NewServer(transport, options...)
 			if err != nil {
 				return
 			}

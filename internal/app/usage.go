@@ -27,7 +27,7 @@ type usageSection struct {
 }
 
 // helpVerbs are the subcommands that answer `sshx <verb> --help`.
-var helpVerbs = []string{"run", "apply", "docker", "sql", "text", "inspect", "plugin", "skill", "audit", "login", "mcp", "ros"}
+var helpVerbs = []string{"run", "apply", "file", "docker", "sql", "text", "inspect", "plugin", "skill", "audit", "login", "mcp", "ros"}
 
 // verbSharedSections are the blocks every remote verb accepts, repeated in each
 // per-verb help so one call answers "what may I pass here?".
@@ -61,6 +61,7 @@ func usageSections() []usageSection {
 		{title: "MikroTik RouterOS (ROS) over SSH", verb: "ros", summary: "Manage MikroTik RouterOS devices over SSH and SFTP with structured commands.", text: usageROS},
 		{title: "Docker Image Push and Compose Deploy", verb: "docker", summary: "Stream a Docker image, deploy one Compose service, or verify the running service over SSH.", text: usageDocker},
 		{title: "Guarded File Apply", verb: "apply", summary: "Replace one remote file with a precondition, backup, verified publication, and optional private sudo stage directory.", text: usageApply},
+		{title: "Remote File Verification", verb: "file", summary: "Read a remote file digest and compare it with the before and expected digests on a new SFTP connection.", text: usageFileVerify},
 		{title: "Text Dissection", verb: "", summary: "", text: usageText},
 		{title: "Interactive Login", verb: "login", summary: "Open one human interactive TTY session on a host already known to sshx.", text: usageLogin},
 		{title: "Plugin Management", verb: "plugin", summary: "Install, create, list, validate, trust, and remove local inspection plugins.", text: usagePlugin},

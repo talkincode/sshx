@@ -349,6 +349,24 @@ On an `sshx`-level failure the object has `exit_code: -1` and a non-empty
 `exit_missing`, `config`, `error`), so it is always distinguishable from a
 remote command that happens to exit `255`.
 
+### Check a file after an interrupted apply or upload
+
+Before replacing an existing file, save its remote `observed_sha256` and the
+SHA-256 of the intended local payload. After a lost reply, compare both with a
+fresh SFTP read of the destination.
+
+```bash
+sshx file verify -h=prod-web --path=/srv/app/settings.json --json
+sshx file verify -h=prod-web --path=/srv/app/settings.json \
+  --before-sha256="$BEFORE" --after-sha256="$AFTER" --json
+```
+
+Without digests the first call captures the baseline. In the second call,
+`new` confirms the expected bytes, `old` finds the prior bytes, `diverged`
+finds different content, and `unreadable` records a read failure. The verifier
+uses the SSH user's ordinary file access and leaves the destination untouched.
+[Worked example and digest calculation](docs/sftp.md#verify-a-file-after-publication)
+
 ### Stream Docker images, deploy and verify a Compose service
 
 ```bash

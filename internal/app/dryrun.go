@@ -306,6 +306,9 @@ func fillDryRunAction(config *sshclient.Config, plan *dryRunPlan) {
 		plan.Action = "apply"
 		plan.LocalPath = config.LocalPath
 		plan.RemotePath = config.RemotePath
+	case "file":
+		plan.Action = "file-verify"
+		plan.RemotePath = config.RemotePath
 	case "docker":
 		plan.Action = dockerAction(config)
 		plan.Docker = newDockerOperation(config)
@@ -611,6 +614,13 @@ func fillDryRunValidation(config *sshclient.Config, plan *dryRunPlan) {
 		}
 		return
 	}
+	if config.Mode == "file" {
+		if err := validateFileVerifyConfig(config); err != nil {
+			plan.ConfigCheck = dryRunStatus{Status: "error", ErrorKind: "config", Message: err.Error()}
+			plan.Valid = false
+		}
+		return
+	}
 	if config.Mode == "ssh" {
 		if config.Timeout < 0 {
 			plan.ConfigCheck = dryRunStatus{
@@ -750,6 +760,9 @@ func fillDryRunEffects(config *sshclient.Config, plan *dryRunPlan) {
 	case "sftp":
 		plan.WouldConnect = canProceed
 		plan.WouldMutateRemote = plan.WouldConnect && (config.SftpAction == "upload" || config.SftpAction == "mkdir" || config.SftpAction == "remove")
+	case "file":
+		plan.WouldConnect = canProceed
+		plan.WouldReadSecret = canProceed && config.SSHPasswordKey != ""
 	case "transfer":
 		plan.WouldConnect = canProceed
 		plan.WouldMutateRemote = canProceed
@@ -1110,6 +1123,13 @@ func printDryRunPlan(plan dryRunPlan) {
 	}
 	if plan.SftpAction != "" {
 		fmt.Printf("SFTP: %s local=%q remote=%q\n", plan.SftpAction, plan.LocalPath, plan.RemotePath)
+	}
+	if plan.Action == "file-verify" {
+		fmt.Printf("Verify remote file: %q\n", plan.RemotePath)
+		if plan.Plan != nil && plan.Plan.Inputs["expected_sha256"] != "" {
+			fmt.Printf("Before SHA-256: %s\n", plan.Plan.Inputs["before_sha256"])
+			fmt.Printf("Expected SHA-256: %s\n", plan.Plan.Inputs["expected_sha256"])
+		}
 	}
 	if plan.TransferSource != "" || plan.TransferDest != "" {
 		fmt.Printf("Transfer: %s → %s\n", plan.TransferSource, plan.TransferDest)

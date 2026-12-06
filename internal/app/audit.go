@@ -70,11 +70,12 @@ type auditEvent struct {
 	Hops               []auditHop `json:"hops,omitempty"`
 	HopsClosed         *bool      `json:"hops_closed,omitempty"`
 
-	Docker     *dockerOperation `json:"docker,omitempty"`
-	Command    string           `json:"command,omitempty"`
-	SftpAction string           `json:"sftp_action,omitempty"`
-	LocalPath  string           `json:"local_path,omitempty"`
-	RemotePath string           `json:"remote_path,omitempty"`
+	Docker     *dockerOperation  `json:"docker,omitempty"`
+	FileVerify *fileVerification `json:"file_verify,omitempty"`
+	Command    string            `json:"command,omitempty"`
+	SftpAction string            `json:"sftp_action,omitempty"`
+	LocalPath  string            `json:"local_path,omitempty"`
+	RemotePath string            `json:"remote_path,omitempty"`
 
 	TransferSource    string `json:"transfer_source,omitempty"`
 	TransferDest      string `json:"transfer_destination,omitempty"`
@@ -743,6 +744,8 @@ func auditAction(config *sshclient.Config) string {
 		return "sql"
 	case "apply":
 		return "apply"
+	case "file":
+		return "file-verify"
 	case "docker":
 		return dockerAction(config)
 	case "text":

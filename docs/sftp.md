@@ -52,6 +52,38 @@ sshx apply -h=prod-web --path=/etc/nginx/nginx.conf --from=./deploy/nginx.conf -
 sshx run --target=prod-web --json -- "sudo nginx -t"
 ```
 
+## Verify a file after publication
+
+Before replacing an existing file, record its current `observed_sha256` and
+the SHA-256 of the exact bytes you intend to publish. This example uses
+`jq` and `shasum`.
+
+```bash
+before=$(sshx file verify -h=prod-web --path=/tmp/nginx.conf --json |
+  jq -er 'select(.file_state == "observed").observed_sha256')
+after=$(shasum -a 256 ./deploy/nginx.conf | cut -d' ' -f1)
+```
+
+If an upload or apply loses its reply, read the same destination in a new call.
+For apply, use its absolute target path. For an SFTP upload, use the destination
+file's path as seen by the same SSH user.
+
+```bash
+sshx file verify -h=prod-web --path=/tmp/nginx.conf \
+  --before-sha256="$before" --after-sha256="$after" --json
+```
+
+`file_state=new` means the expected bytes are present. `old` matches the
+previous bytes, `diverged` matches neither digest, and `unreadable` means
+the file could not be observed. Inspect divergent content before another write.
+For `unreadable`, inspect `error_kind` and the target path or permissions.
+Verification streams the entire regular file through SFTP using the SSH user's
+read access. The command does not accept `--sudo`. Use `--timeout=60s`,
+for example, to set a deadline suitable for
+the file size and link speed. The command writes neither a local copy nor a
+remote file. The new observation has its own execution ID and audit record.
+See the [file result contract](contract.md#file-content-verification).
+
 ## Download A File
 
 ```bash

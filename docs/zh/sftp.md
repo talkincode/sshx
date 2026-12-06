@@ -44,6 +44,27 @@ sshx apply -h=prod-web --path=/etc/nginx/nginx.conf --from=./deploy/nginx.conf -
 sshx run --target=prod-web --json -- "sudo nginx -t"
 ```
 
+## 独立核验已发布的文件
+
+覆盖已有文件前，先记录其当前的 `observed_sha256`，并对准备发布的确切字节计算 SHA-256。安装了 `jq` 和 `shasum` 的环境可以这样取值。
+
+```bash
+before=$(sshx file verify -h=prod-web --path=/tmp/nginx.conf --json |
+  jq -er 'select(.file_state == "observed").observed_sha256')
+after=$(shasum -a 256 ./deploy/nginx.conf | cut -d' ' -f1)
+```
+
+上传或 apply 的回执丢失时，另起一次调用读取同一个目的文件。apply 使用原来的绝对目标路径，SFTP 上传使用同一 SSH 用户看到的实际目的文件路径。
+
+```bash
+sshx file verify -h=prod-web --path=/tmp/nginx.conf \
+  --before-sha256="$before" --after-sha256="$after" --json
+```
+
+`file_state=new` 表示当前字节与预期一致，`old` 表示与旧内容相符，`diverged` 表示两边都不匹配，`unreadable` 表示当前无法取得内容证据。读到 `diverged` 时先核对内容，避免重试覆盖已有改动。读到 `unreadable` 时结合 `error_kind` 检查路径和权限。
+
+核验用 SSH 用户的 SFTP 读取权限流式读取整个普通文件，目标保持只读，也不生成本地文件副本。`file verify` 不支持 `--sudo`。可根据文件大小和链路速度设置 `--timeout`，例如 `--timeout=60s`。本次核验单独产生执行 ID 和审计记录。[文件核验结果契约](contract.md#文件内容核验)
+
 ## 下载文件
 
 ```bash

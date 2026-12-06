@@ -54,7 +54,35 @@ not be introduced for an existing invocation shape.
   statement, or `--` separator starts, a later `--help`/`--quiet` belongs to the
   payload.
 - MCP exposes selected CLI operations and returns their JSON verbatim.
-  The [MCP tool list](mcp.md#tools) records each mapping. Docker actions use the CLI.
+  The [MCP tool list](mcp.md#tools) records each mapping. Docker actions and
+  `file verify` use the CLI.
+
+### File content verification
+
+`sshx file verify` reads one regular file through SFTP and returns a
+top-level `file_state`. Omit both comparison flags to capture a baseline.
+For comparison pass both `--before-sha256` and `--after-sha256` as 64 hex
+digits. They appear as `before_sha256` and `expected_sha256` in the result.
+A successful read supplies `observed_sha256`.
+
+| `file_state` | Observation | Process exit |
+| --- | --- | --- |
+| `observed` | Captured a digest without a comparison request | 0 |
+| `new` | Digest matches the expected payload, including when both supplied digests are equal | 0 |
+| `old` | Digest matches only the prior content | 255, `verification_failed` |
+| `diverged` | Digest matches neither supplied value | 255, `verification_failed` |
+| `unreadable` | Could not obtain a reliable digest | 255, see `error_kind` |
+
+`verified=true` requires a match against the expected digest. A baseline
+observation can succeed with `verified=false`. For `unreadable`, distinguish
+`not_found`, `permission_denied`, `not_regular` (e.g. a final symlink) and
+`file_changed` from `remote_io`, `timeout` or `cancelled`.
+
+`change_state=unchanged` describes the verification call. The SFTP read can
+miss concurrent writes that preserve size and modification time. The digest
+describes the bytes read and cannot establish who wrote them or whether the
+original publication happened. It leaves the original completion in place.
+See the [SFTP verification example](sftp.md#verify-a-file-after-publication).
 
 ### Docker service verification
 

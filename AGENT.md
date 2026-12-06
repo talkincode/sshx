@@ -115,7 +115,7 @@ of the Agent/MCP contract. `sshx docker` can publish an image, deploy a
 selected Compose service, and independently verify its current state.
 The stdio MCP server (`sshx mcp`) exposes a selected set of CLI operations.
 Every exposed tool calls the CLI once, returns its versioned JSON, and records
-`entry=mcp`. Docker operations are CLI-only. Human login and credential
+`entry=mcp`. Docker operations and `file verify` are CLI-only. Human login and credential
 management are also excluded from MCP. The frozen v1 schemas, exit codes, `error_kind`
 values, and compatibility policy are documented in
 [docs/contract.md](docs/contract.md).
@@ -147,6 +147,7 @@ internal/app/             → CLI surface (argument parsing, routing, sub-comman
   inspect.go              → one-shot capability execution + observation caching
   sql.go                  → sshx sql: guarded SQL pipeline (classify → gate → explain → backup → execute)
   apply.go                → sshx apply: guarded single-file mutation (hash → backup → atomic write)
+  file_verify.go          → sshx file verify: independent digest observation and comparison
   text.go                 → sshx text: bounded remote text/log dissection
   ros.go                  → RouterOS commands/workflows; shared transport and file evidence
   ros_lifecycle.go        → ROS operation metadata and shared execution/file adapters
@@ -188,6 +189,7 @@ skills/                  → canonical Agent skill plus its embedded asset packa
 | `inspect`  | `sshx inspect ... <capability-id>`        | collect/reuse one host observation      |
 | `sql`      | `sshx sql ... "<statement>"`              | guarded SQL via remote psql or sqlite3  |
 | `apply`    | `sshx apply --path= --from=`              | guarded single-file remote replace      |
+| `file`     | `sshx file verify --path=`                | read one regular file and compare its digest after publication |
 | `text`     | `sshx text --path= / --journal=`          | bounded remote text/log dissection      |
 | `docker`   | `sshx docker push/deploy/verify`          | publish an image, update or verify one service |
 | `login`    | `sshx login <name> [--sudo]`              | human interactive TTY session           |
@@ -414,6 +416,10 @@ verification for it:
   general compare-and-swap against arbitrary writers. SQL row counts are
   engine-specific; MySQL atomicity requires supported strategy and real-engine
   evidence, not a mocked client or separate-session backup.
+- **File observation vs write history.** `file verify` streams the full file
+  over SFTP under the SSH user's read permissions and accepts `--timeout`.
+  It rechecks metadata but cannot distinguish concurrent writes with the same
+  size and modification time. Preserve the original writer's audit outcome.
 
 The full public contract and safe-retry decision table are in
 [docs/execution-contract.md](docs/execution-contract.md).
@@ -492,8 +498,8 @@ Items must respect the boundaries in §3.
 
 **Near-term**
 
-- ⬜ Extend independent state verification from Docker to file publication,
-  then named RouterOS objects. Measure unrelated trust-record invalidations
+- ⬜ Extend independent state verification from Docker and file publication
+  to named RouterOS objects. Measure unrelated trust-record invalidations
   before narrowing plan binding. Acceptance examples are in the roadmap.
 - ⬜ Host config UX: richer `--host-list` output and edit ergonomics
   (tags/groups already ship with multi-host selectors).

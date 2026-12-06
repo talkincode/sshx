@@ -48,6 +48,12 @@ failed cleanup. Inspect those paths before removing anything.
 | Publication acknowledged, required readback fails | `executed=true`, `completion=completed`, `change_state=changed`; operation fails verification |
 | Rename acknowledgement missing | `executed=null`, `completion=unknown`, `change_state=unknown`; inspect before retry |
 
+After a lost reply, use `sshx file verify` on the same absolute path. Supply
+the known pre-write SHA-256 and the intended payload SHA-256. Preserve the
+original apply result and record the new observation separately. Verification
+reads as the SSH user, including when the earlier apply used `--sudo`.
+See the [single-file verification example](sftp.md#verify-a-file-after-publication).
+
 When publication is attempted, `replace_method` identifies `posix_rename`,
 `sftp_rename`, or privileged `same_directory_mv`. Do not infer a stronger
 primitive than the reported method.

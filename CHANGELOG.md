@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `sshx file verify` reads a remote regular file through SFTP. Capture a
+  baseline digest before publication, then compare the current bytes with the
+  old and expected SHA-256 after an interrupted apply or upload. The check
+  has its own audit record.
+
 ## [0.23.0] - 2026-12-05
 
 ### Added

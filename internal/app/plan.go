@@ -46,7 +46,7 @@ func preparedFrom(config *sshclient.Config) *preparedOperation {
 
 func remoteOperation(config *sshclient.Config) bool {
 	switch config.Mode {
-	case "ssh", "sftp", "transfer", "apply", "sql", "inspect", "text", "docker":
+	case "ssh", "sftp", "transfer", "apply", "file", "sql", "inspect", "text", "docker":
 		return true
 	default:
 		return false
@@ -143,6 +143,10 @@ func prepareOperation(config *sshclient.Config) (*preparedOperation, error) {
 		plan.Inputs["no_backup"] = strconv.FormatBool(config.ApplyNoBackup)
 	case "docker":
 		fillDockerPlan(config, plan)
+	case "file":
+		plan.Inputs["remote_path"] = config.RemotePath
+		plan.Inputs["before_sha256"] = config.FileBeforeSHA256
+		plan.Inputs["expected_sha256"] = config.FileAfterSHA256
 	case "sftp":
 		plan.Inputs["remote_path"] = config.RemotePath
 		if config.SftpAction == "upload" {
