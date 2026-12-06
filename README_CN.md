@@ -903,6 +903,20 @@ sshx ros -h=router script put bootstrap --source=@./setup.rsc
 
 RouterOS 命令输出会尽力脱敏，下载到本地的文件保留原始字节。
 设置 `--host-type=routeros` 可以使用 RouterOS 专用探测。
+
+### 核验命名脚本的属性
+
+在支持 JSON 序列化的 RouterOS 7 设备上，变更前先读取一个已有脚本的指定属性。若变更回执丢失，可另起一次只读调用，比较这些属性的旧值和预期值。
+
+```bash
+sshx ros -h=router verify --object=system-script --name=nightly-export \
+  --properties=comment,policy,dont-require-permissions --json
+
+sshx ros -h=router verify --object=system-script --name=nightly-export \
+  --before='{"comment":"nightly"}' --after='{"comment":"nightly at 02:00"}' --json
+```
+
+`object_id` 记录匹配对象在设备上的标识。`object_state=new` 表示所选属性均与预期值相符。核验只读脚本元数据，不获取或执行脚本源码。原变更的完成状态保留在自己的记录中。[RouterOS 核验字段与退出码](docs/zh/contract.md#routeros-脚本属性核验)
 诊断 JSON 分别报告探测结果和 `audit_status`。在受限工作区，
 可用 `SSHX_AUDIT_OUTPUT` 指定可写的审计目录。
 

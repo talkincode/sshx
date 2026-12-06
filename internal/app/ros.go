@@ -49,12 +49,16 @@ func HandleROS(config *sshclient.Config, audit *auditRecorder) (err error) {
 		config.Context = context.Background()
 	}
 	attachPrepared(config, &preparedOperation{meta: execution.NewMetadata(nil, config.ExecutionID), audit: audit})
-	setROSOperation(config, "introspect", strings.Join(config.ROSTokens, " "), false, false, false)
 	if config.HostTimeout > 0 {
 		ctx, cancel := execution.WithScopedTimeout(config.Context, config.HostTimeout, "host")
 		defer cancel()
 		config.Context = ctx
 	}
+
+	if len(config.ROSTokens) > 0 && config.ROSTokens[0] == "verify" {
+		return handleROSVerify(config, audit, start)
+	}
+	setROSOperation(config, "introspect", strings.Join(config.ROSTokens, " "), false, false, false)
 
 	if config.ArgumentError != "" {
 		return reportROSFailure(config, audit, "config", fmt.Errorf("%s", config.ArgumentError), start)

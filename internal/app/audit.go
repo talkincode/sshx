@@ -72,6 +72,7 @@ type auditEvent struct {
 
 	Docker     *dockerOperation  `json:"docker,omitempty"`
 	FileVerify *fileVerification `json:"file_verify,omitempty"`
+	ROSVerify  *rosVerifySubject `json:"ros_verify,omitempty"`
 	Command    string            `json:"command,omitempty"`
 	SftpAction string            `json:"sftp_action,omitempty"`
 	LocalPath  string            `json:"local_path,omitempty"`

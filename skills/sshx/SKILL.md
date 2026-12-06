@@ -122,6 +122,33 @@ are surfaced even with an SSH exit status of zero. ROS remains unbindable with
 `--expect-plan`; it is not a sandbox. Credential-shaped audit redaction remains
 best-effort, not a guarantee that arbitrary output is safe to publish.
 
+## Verify RouterOS script attributes
+
+Use this read-only CLI command with a RouterOS 7 device that supports JSON
+serialization. For a baseline, name the script exactly and select its metadata
+fields. Save `object_id` (the device's `.id`) and `observed_properties`. For
+a redacted comment, use its original recorded value in a later comparison.
+
+```bash
+sshx ros -h=router verify --object=system-script --name=nightly-export \
+  --properties=comment,policy,dont-require-permissions --json
+```
+
+After an uncertain change, compare the recorded prior values with the desired
+values. Use JSON objects with the same keys and string values. The check
+reads only those fields. It does not fetch or run script source.
+
+```bash
+sshx ros -h=router verify --object=system-script --name=nightly-export \
+  --before='{"comment":"nightly"}' --after='{"comment":"nightly at 02:00"}' --json
+```
+
+Branch on top-level `object_state`. `new` confirms the selected attributes,
+`old` finds the prior values and `diverged` finds a different combination.
+For `unreadable`, inspect `error_kind` before considering another write.
+Use the new execution ID for the observation and retain the original
+operation's completion.
+
 ## Golden rule for agents: prefer `sshx run` + `--json`/`--jsonl`
 
 For generic non-interactive commands and scripts, prefer the canonical run contract:
