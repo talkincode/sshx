@@ -51,6 +51,22 @@ flag、退出码、`error_kind` 的含义，都是破坏性变更。
 
 `change_state=unchanged` 描述核验调用自身。SFTP 读取可能无法察觉大小、修改时间都相同的并发改写。摘要只描述读到的字节，无法确定谁写过文件或此前某次发布是否发生。原发布操作保留自己的完成状态。[SFTP 核验示例](sftp.md#独立核验已发布的文件)
 
+### RouterOS 脚本属性核验
+
+`sshx ros ... verify` 在支持 JSON 序列化的 RouterOS 7 设备上按确切名称读取一个 `/system/script` 对象的元数据，名称区分大小写。设置 `--object=system-script` 与 `--name`。采集基线时用 `--properties` 从 `comment`、`policy`、`dont-require-permissions` 中选取属性。做比较时传入 `--before`、`--after` 两个 JSON 对象，两者键名必须一致，值均为字符串，所用的键就是比较范围。`policy` 按集合比对并排序输出，布尔属性的规范值为字符串 `"yes"` 和 `"no"`。
+
+执行结果使用 `roswire.verify.v1`，由 `object_type`、`object_name`、`properties` 描述请求。匹配到唯一对象时，`object_id` 记录设备上的 `.id`，`observed_properties` 返回所选属性的当前值。`before_properties` 和 `expected_properties` 分别记录两组比较输入。比对发生在规范化之后、输出脱敏之前。若某段注释显示为脱敏值，后续比较应从原始记录取得旧值。
+
+| `object_state` | 观察结果 | 进程退出码 |
+| --- | --- | --- |
+| `observed` | 已读取选定属性的基线 | 0 |
+| `new` | 所选属性全部匹配预期值，包括旧值和预期值相同的情形 | 0 |
+| `old` | 所选属性全部匹配旧值，且与预期值有差异 | 255，`verification_failed` |
+| `diverged` | 当前属性组合与两组值均不匹配 | 255，`verification_failed` |
+| `unreadable` | 无法取得可靠的唯一对象观察 | 255，见 `error_kind` |
+
+对象缺失、同名匹配不唯一、读取被拒分别对应 `not_found`、`ambiguous_target`、`permission_denied`，协议或传输故障有各自的错误类型。`--dry-run --json` 在本地输出 `roswire.verify.plan.v1` 预览。核验不读取脚本源码，`change_state=unchanged` 描述本次调用。核验审计使用独立执行 ID，属性值证据记录为摘要，原变更的完成状态保留。当前属性匹配不能判定是哪次写入造成。
+
 ### Docker 服务核验
 
 `sshx docker verify` 为指定服务生成新的观察和审计事件，核对容器镜像配置摘要与调用方提供的不可变 `--image-id`。原部署保留自己的 `execution_id` 和 `completion`。

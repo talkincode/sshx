@@ -113,6 +113,8 @@ grep/journalctl as a new verb. `sshx login` is a human-only TTY escape hatch
 onto a named host (optional `--sudo` privileged login shell); it is not part
 of the Agent/MCP contract. `sshx docker` can publish an image, deploy a
 selected Compose service, and independently verify its current state.
+`sshx ros verify` reads allowlisted metadata from one named RouterOS system
+script over SSH. Keep script source outside its query, result and audit.
 The stdio MCP server (`sshx mcp`) exposes a selected set of CLI operations.
 Every exposed tool calls the CLI once, returns its versioned JSON, and records
 `entry=mcp`. Docker operations and `file verify` are CLI-only. Human login and credential
@@ -190,6 +192,7 @@ skills/                  → canonical Agent skill plus its embedded asset packa
 | `sql`      | `sshx sql ... "<statement>"`              | guarded SQL via remote psql or sqlite3  |
 | `apply`    | `sshx apply --path= --from=`              | guarded single-file remote replace      |
 | `file`     | `sshx file verify --path=`                | read one regular file and compare its digest after publication |
+| `ros`      | `sshx ros ...`                            | RouterOS commands and workflows, including named script metadata verification |
 | `text`     | `sshx text --path= / --journal=`          | bounded remote text/log dissection      |
 | `docker`   | `sshx docker push/deploy/verify`          | publish an image, update or verify one service |
 | `login`    | `sshx login <name> [--sudo]`              | human interactive TTY session           |
@@ -498,9 +501,9 @@ Items must respect the boundaries in §3.
 
 **Near-term**
 
-- ⬜ Extend independent state verification from Docker and file publication
-  to named RouterOS objects. Measure unrelated trust-record invalidations
-  before narrowing plan binding. Acceptance examples are in the roadmap.
+- ⬜ Measure unrelated trust-record invalidations before narrowing plan
+  binding. The roadmap tracks evidence for this decision and for independent
+  verification of Docker services, file publication and named RouterOS scripts.
 - ⬜ Host config UX: richer `--host-list` output and edit ergonomics
   (tags/groups already ship with multi-host selectors).
 - ⬜ Better `--password-list` discovery and consistent keyring key naming.

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `sshx ros verify` reads selected metadata for one named RouterOS 7 system
+  script. Capture its current attributes or compare them with the previous
+  and expected values after an uncertain change. The observation records the
+  device object ID and has its own audit event.
+
 ## [0.24.0] - 2026-12-06
 
 ### Added

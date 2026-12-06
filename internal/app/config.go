@@ -1450,6 +1450,7 @@ func parseAuditArgs(config *sshclient.Config, args []string) {
 func parseROSArgs(config *sshclient.Config, args []string) {
 	config.Mode = "ros"
 	var tokens []string
+	var nameOptions []string
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if arg == "--" {
@@ -1523,6 +1524,7 @@ func parseROSArgs(config *sshclient.Config, args []string) {
 			config.ROSCompact = true
 		case strings.HasPrefix(arg, "--name="):
 			config.ROSBackupName = strings.SplitN(arg, "=", 2)[1]
+			nameOptions = append(nameOptions, arg)
 		case arg == "--include-remote":
 			config.ROSIncludeRemote = true
 		case strings.HasPrefix(arg, "--audit-output="):
@@ -1532,6 +1534,10 @@ func parseROSArgs(config *sshclient.Config, args []string) {
 		default:
 			tokens = append(tokens, arg)
 		}
+	}
+	if len(tokens) > 0 && tokens[0] == "verify" {
+		tokens = append(tokens, nameOptions...)
+		config.ROSBackupName = ""
 	}
 	config.ROSTokens = tokens
 }

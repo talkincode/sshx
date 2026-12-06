@@ -674,6 +674,26 @@ sshx ros -h=router script put bootstrap --source=@./setup.rsc
 
 Destructive commands (`reset-configuration`, `reboot`, `shutdown`, `disk format`) are guarded and require `--force`.
 
+### Verify a named RouterOS script
+
+On a RouterOS 7 device with JSON serialization, capture the selected properties
+of one existing script before a change. After an uncertain reply, use a fresh
+read to compare its current properties with the old and expected values.
+
+```bash
+sshx ros -h=router verify --object=system-script --name=nightly-export \
+  --properties=comment,policy,dont-require-permissions --json
+
+sshx ros -h=router verify --object=system-script --name=nightly-export \
+  --before='{"comment":"nightly"}' --after='{"comment":"nightly at 02:00"}' --json
+```
+
+`object_id` identifies the matched record on that device. `object_state=new`
+confirms the selected attributes match the expected values. A different value
+or an unreadable object leaves the earlier operation's outcome unchanged. The
+check reads script metadata without fetching or running its source.
+[RouterOS verification fields and exit codes](docs/contract.md#routeros-script-verification)
+
 ## Host Inspection and Local Plugins
 
 Use one structured inspection instead of repeatedly probing an unfamiliar host:

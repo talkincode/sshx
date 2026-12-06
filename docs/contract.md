@@ -84,6 +84,42 @@ describes the bytes read and cannot establish who wrote them or whether the
 original publication happened. It leaves the original completion in place.
 See the [SFTP verification example](sftp.md#verify-a-file-after-publication).
 
+### RouterOS script verification
+
+`sshx ros ... verify` reads metadata for one exact, case-sensitive script name under
+`/system/script` on a RouterOS 7 device with JSON serialization. Set
+`--object=system-script` and `--name`. For a baseline, select
+`--properties=comment,policy,dont-require-permissions` or a subset. For a
+comparison, supply `--before` and `--after` as JSON objects with identical keys
+and string values. Those keys select the properties. Policy names compare as
+a set and are returned in sorted order. The canonical boolean values are the
+strings `"yes"` and `"no"`.
+
+The result schema is `roswire.verify.v1`. `object_type`, `object_name` and
+`properties` identify the request. On a unique match `object_id` records
+the device's `.id` and `observed_properties` holds the selected values.
+`before_properties` and `expected_properties` represent the comparison inputs.
+The comparison uses canonical values before redacting credential-shaped text
+for display. If a comment is redacted, obtain the prior value from its original
+record before using it in a comparison.
+
+| `object_state` | Evidence | Process exit |
+| --- | --- | --- |
+| `observed` | Read the selected fields for a baseline | 0 |
+| `new` | All selected values match the expected values, including when old and expected values are identical | 0 |
+| `old` | All selected values match the old values only | 255, `verification_failed` |
+| `diverged` | The observed combination matches neither set | 255, `verification_failed` |
+| `unreadable` | Could not establish a unique reliable observation | 255, see `error_kind` |
+
+Missing names, ambiguous matches and denied access report `not_found`,
+`ambiguous_target` and `permission_denied`, respectively. The CLI also
+distinguishes protocol and transport errors. `--dry-run --json` previews the
+request offline as `roswire.verify.plan.v1`. The check never reads script
+source. `change_state=unchanged` describes this call. Its audit event has a
+separate execution ID and records attribute evidence as digests, leaving the
+earlier operation's completion intact. Matching values establish the current
+metadata, independently of who last wrote it.
+
 ### Docker service verification
 
 `sshx docker verify` creates a new observation and audit event for the

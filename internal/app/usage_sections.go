@@ -482,6 +482,8 @@ MikroTik RouterOS (ROS) over SSH:
   sshx ros -h=<host> export download <local.rsc> [--compact] [--cleanup]
   sshx ros -h=<host> import <local.rsc> [--cleanup]
   sshx ros -h=<host> script put <name> --source=@<local.rsc>
+  sshx ros -h=<host> verify --object=system-script --name=NAME --properties=comment,policy --json
+  sshx ros -h=<host> verify --object=system-script --name=NAME --before=JSON --after=JSON --json
   sshx ros commands [--json]                      # List supported RouterOS commands
   sshx ros help [command] [--json]                # Show command help and arguments
   sshx ros schema [command] [--json]              # Emit JSON schema for command
@@ -491,6 +493,12 @@ MikroTik RouterOS (ROS) over SSH:
   RouterOS command output uses best-effort secret redaction. File downloads
   preserve file bytes. Use file download or file upload for SFTP; --pty
   is unavailable for RouterOS commands.
+
+  Verify reads one exact-name RouterOS 7 script over a new SSH connection.
+  Allowed properties: comment, policy, dont-require-permissions. Use
+  --properties to capture a baseline, or pass paired JSON objects with the
+  same keys and string values to compare. object_state is observed, new,
+  old, diverged, or unreadable. Verification never runs the script.
 
   ROS Options:
     --dry-run               Emit execution plan JSON without modifying router
