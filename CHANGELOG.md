@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- Build with Go 1.26.12 for the standard-library fixes GO-2026-7049,
+  GO-2026-7051, and GO-2026-7052.
 - Require a confirmed input handoff before sending sudo command or script
   data. Reject unexpected input before starting the application, and mask
   echoed copies of the sent sudo credential in both result streams.
