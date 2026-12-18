@@ -80,9 +80,7 @@ services:
 			docker(append([]string{"rm", "-f"}, ids...)...)
 		}
 	})
-	imageID := docker("image", "inspect", "--format", `{{.Id}}{{with index . "Descriptor"}}{{with index . "annotations"}}{{with index . "config.digest"}} {{.}}{{end}}{{end}}{{end}}`, image)
-	ids := strings.Fields(imageID)
-	imageID = ids[len(ids)-1]
+	sourceID := docker("image", "inspect", "--format", `{{.Id}}`, image)
 	container := func(service string) string {
 		return docker("ps", "--quiet", "--filter", "label=com.docker.compose.project="+project, "--filter", "label=com.docker.compose.service="+service)
 	}
@@ -138,9 +136,13 @@ services:
 		require.NoError(t, json.Unmarshal([]byte(result.stdout), &envelope), "%s %s", result.stdout, result.stderr)
 		return result, envelope
 	}
-	deployed, original := call("deploy", "app", imageID, "operator")
+	deployed, original := call("deploy", "app", sourceID, "operator")
 	require.NotZero(t, deployed.exitCode, deployed.stdout)
 	require.Equal(t, "unknown", original.Completion, deployed.stdout+deployed.stderr)
+	// This can differ from .Id on containerd stores. A fresh verify call takes
+	// the config ID, not the local manifest pin accepted for deploy.
+	imageID := original.Docker.Outcome.ImageID
+	require.Regexp(t, `^sha256:[a-f0-9]{64}$`, imageID)
 	require.EqualValues(t, 1, upCalls.Load())
 	before := container("app")
 	require.NotEqual(t, oldContainer, before)
@@ -214,6 +216,7 @@ type dockerVerifyResult struct {
 	ErrorKind   string `json:"error_kind"`
 	Docker      struct {
 		Outcome struct {
+			ImageID            string `json:"image_id"`
 			RuntimeImageStatus string `json:"runtime_image_status"`
 			ImageVerified      bool   `json:"image_verified"`
 			DeployVerified     bool   `json:"deploy_verified"`

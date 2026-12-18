@@ -763,6 +763,7 @@ func buildSSHConfig(req *Request, target ResolvedTarget) *sshclient.Config {
 		JSONOutput:             true,
 		SudoKey:                SudoKeyForTarget(req.Policy.SudoPasswordKey, target.SudoPasswordKey),
 		Command:                req.Action.Command,
+		RunUseSudo:             req.Action.Kind == ActionCommand && req.Action.UseSudo,
 		Mode:                   "ssh",
 		Bind:                   target.Bind,
 	}
@@ -842,7 +843,7 @@ func applySecrets(cfg *sshclient.Config, req *Request, target ResolvedTarget, se
 		cfg.PasswordSource = deferredSecret(ctx, sshKey, secrets.GetSSHPassword)
 	}
 
-	needSudo := req.Action.UseSudo || (req.Action.Kind == ActionCommand && sshclient.CommandUsesSudo(req.Action.Command))
+	needSudo := actionMayReadSudoSecret(req.Action)
 	if needSudo {
 		cfg.SudoKey = SudoKeyForTarget(req.Policy.SudoPasswordKey, target.SudoPasswordKey)
 		if secrets != nil {
@@ -850,6 +851,13 @@ func applySecrets(cfg *sshclient.Config, req *Request, target ResolvedTarget, se
 		}
 	}
 	return nil
+}
+
+func actionMayReadSudoSecret(action ActionSpec) bool {
+	if action.Kind == ActionCommand && sshclient.CommandUsesSudo(action.Command) {
+		return sshclient.CommandAllowsSudoAutofill(action.Command)
+	}
+	return action.UseSudo
 }
 
 func deferredSecret(ctx context.Context, key string, lookup func(string) (string, error)) func() (string, error) {

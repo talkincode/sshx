@@ -99,6 +99,23 @@ func TestTextDryRunDoesNotConnect(t *testing.T) {
 	assert.Equal(t, int64(0), server.connections.Load())
 }
 
+func TestTextTailReturnsShortUnfilteredFile(t *testing.T) {
+	server := startSSHServer(t, serverOptions{})
+	remote := filepath.Join(server.root, "app.log")
+	require.NoError(t, os.WriteFile(remote, []byte("INFO boot\nINFO ready"), 0o600))
+	got := runSSHX(t, t.TempDir(), []string{
+		"text", "-h=" + server.host, "-p=" + server.port, "-u=operator", "--no-key",
+		"--json", "--accept-unknown-host", "--path=" + filepath.ToSlash(remote), "--tail=12",
+	}, map[string]string{"SSH_PASSWORD": operatorPassword})
+	require.Zero(t, got.exitCode, got.stdout+got.stderr)
+	var result textResult
+	require.NoError(t, json.Unmarshal([]byte(got.stdout), &result))
+	require.Equal(t, 1, result.Stats.Returned)
+	require.Len(t, result.Hits, 1)
+	assert.Equal(t, "slice", result.Hits[0].Kind)
+	assert.Equal(t, "INFO boot\nINFO ready", result.Hits[0].Text)
+}
+
 func TestTextRejectsRelativePath(t *testing.T) {
 	home := t.TempDir()
 	got := runSSHX(t, home, []string{
@@ -109,10 +126,10 @@ func TestTextRejectsRelativePath(t *testing.T) {
 }
 
 func TestTextJournalUsesOwnedArgv(t *testing.T) {
-	var saw string
+	commands := make(chan string, 1)
 	server := startSSHServer(t, serverOptions{
 		execHandler: func(channel ssh.Channel, command, _ string) {
-			saw = command
+			commands <- command
 			_, _ = channel.Write([]byte("2026-01-01T00:00:00Z nginx ERROR boom\n")) //nolint:errcheck // fixture
 			sendExitStatus(channel, 0)
 		},
@@ -127,12 +144,15 @@ func TestTextJournalUsesOwnedArgv(t *testing.T) {
 		"--json",
 		"--accept-unknown-host",
 		"--journal=nginx.service",
-		"--since=1h",
+		"--since=20m",
 		"--preset=error",
 	}, map[string]string{"SSH_PASSWORD": operatorPassword})
 	require.Equal(t, 0, got.exitCode, got.stderr+"\n"+got.stdout)
+	require.Len(t, commands, 1)
+	saw := <-commands
 	assert.Contains(t, saw, "journalctl")
 	assert.Contains(t, saw, "--unit='nginx.service'")
+	assert.Contains(t, saw, "--since='-20m'")
 	assert.NotContains(t, saw, ";")
 	var result textResult
 	require.NoError(t, json.Unmarshal([]byte(got.stdout), &result))

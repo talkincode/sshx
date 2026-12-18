@@ -80,9 +80,6 @@ func NormalizeRequest(req *Request) error {
 	}
 	switch req.Action.Kind {
 	case ActionCommand:
-		if req.Action.UseSudo {
-			return fmt.Errorf("%w: --sudo requires --script-file or --script-stdin; start the remote command with sudo for command mode", ErrConfig)
-		}
 		if len(req.Action.ScriptArgs) > 0 {
 			return fmt.Errorf("%w: --script-arg requires --script-file or --script-stdin", ErrConfig)
 		}
@@ -242,8 +239,7 @@ func wouldReadSecret(req *Request, snap TargetSnapshot) bool {
 	if req.Policy.SSHPasswordKey != "" || req.Policy.SSHPassword != "" {
 		return true
 	}
-	needSudo := req.Action.UseSudo || (req.Action.Kind == ActionCommand && sshclient.CommandUsesSudo(req.Action.Command))
-	if !needSudo {
+	if !actionMayReadSudoSecret(req.Action) {
 		return false
 	}
 	if req.Policy.SudoPasswordKey != "" {

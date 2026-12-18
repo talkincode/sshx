@@ -278,17 +278,21 @@ sshx --transfer=192.168.1.100:/var/log/app.log --to=192.168.1.101:/backup/app.lo
 ```bash
 sshx run --target=web --stdin-file=./query.txt --json -- 'cat'
 sshx run --target=web --script-file=./check.sh --script-arg='/srv/my app' --json
+sshx run --target=web --sudo --json -- 'id -u'
 ```
 
 管道和文件重定向会把数据传给远端命令的 stdin。可用 `--stdin-file=-`
 显式选择本机 stdin。连接前读取至 EOF，大小受 `--max-payload-bytes` 限制。
-脚本的每个位置参数各用一个 `--script-arg`。`--sudo` 为整段脚本提权，
-仅在远端 sudo 要求密码时读取凭据。命令模式用命令开头的 `sudo`。
+脚本的每个位置参数各用一个 `--script-arg`。`--sudo` 为脚本解释器或执行整条命令的
+shell 提权；命令本身以 `sudo` 开头时，保留其显式选项和外层 shell 操作符。
+仅在远端 sudo 要求密码时读取凭据。
 内嵌 sudo 跳过自动填密时，可检查 `action.sudo_autofill_skipped`。
 
 PostgreSQL 的 SELECT 可用 `sshx sql --json --rows` 获取
 `row_set.columns` 和 `row_set.rows`。保留列顺序和重名列，
 结果值使用 PostgreSQL 文本，SQL NULL 表示为 JSON `null`。
+EXPLAIN 无法提供可用估算时不返回 `estimated_rows`，而不是把它当成零行。
+数据变更可用 `--backup-dir` 将备份写入远端空间充足的目录；失败或未确认的备份不能用于恢复。
 
 ### 退出码
 
@@ -310,7 +314,9 @@ sshx: block reason: ⚠️  Dangerous command blocked | ... | Reason: Direct Pos
 
 ### `--json` 结构化输出
 
-加上 `--json` 即可在 stdout 得到单个 JSON 对象（诊断日志仍走 stderr，保证 stdout 纯净）。人工notice（弃用警告、进度叙述）只会出现在 stderr，`--quiet` 可将其静默：这样把两个流合并（`2>&1`）的调用方在成功与失败路径下都只会读到一份可解析文档：
+单目标执行加 `--json` 后，stdout 只有一个 JSON 对象；多目标 `run` 输出 JSONL。
+请独立解析 stdout。人类诊断走 stderr，`--quiet` 可静默进度、sudo 提示和审计写入警告，
+不改变执行结果或结构化的 `audit_status`：
 
 ```bash
 sshx -h=prod-web --json "systemctl is-active nginx"
@@ -359,6 +365,9 @@ push 或 deploy 前，先将单平台镜像构建或拉取到本机 Docker。目
 （Linux amd64 或 arm64），SSH 用户需要有 Docker 权限，也可以用 `--sudo` 走已有提权执行路径。
 SSH 直接传镜像流，慢链路可选 `--compression=gzip`。目标机已有相同镜像
 时跳过传输。建议使用独立的版本标签，标签指向另一个镜像时会报冲突。
+不传输镜像索引（包括带 Buildx attestations 的索引）。若本次传输不需要这些证明文件，
+可用 `docker buildx build --platform=linux/amd64 --load --provenance=false --sbom=false -t myapp:git-a1b2c3d .`
+构建单平台镜像；ARM64 目标改用 `linux/arm64`。不要关闭工作流要求的 attestations。
 
 部署使用远端已有的 Compose 项目，目标服务解析出的镜像引用须与命令指定的一致。
 如果服务配置使用 `${APP_IMAGE}`，可用 `--image-var=APP_IMAGE` 为本次执行赋值。
@@ -367,11 +376,12 @@ SSH 直接传镜像流，慢链路可选 `--compression=gzip`。目标机已有�
 一个未配置健康检查时报告 `running`。
 
 `--dry-run --json` 可以查看计划，预览不调用 Docker。若要绑定已审阅的计划，
-用 `--image-id=sha256:…` 指定 `docker.outcome.image_id` 所示的镜像配置摘要，
-再传入 `--expect-plan`。计划绑定远端 Compose 路径和服务名，远端文件内容由项目管理。
+用 `--image-id` 指定预期的镜像配置摘要，再传入 `--expect-plan`。push/deploy 也接受本地
+单镜像 manifest 摘要，但必须能验证其对应的配置摘要。`docker.outcome.image_id` 始终是
+配置摘要。计划绑定指定摘要、远端 Compose 路径和服务名，不绑定远端文件内容。
 传输字节、阶段耗时和部署状态见 `docker.outcome`。向同一目标标签发布或部署到同一 Compose 项目时，应串行执行。
 
-部署回执丢失或需要判断能否重试时，另起一次只读核验。将 `EXPECTED_IMAGE_ID` 设为构建或部署记录中预期的镜像配置摘要（`sha256:` 加 64 位小写十六进制字符）。本次核验只依赖远端的 Docker 和 Compose。
+部署回执丢失或需要判断能否重试时，另起一次只读核验。将 `EXPECTED_IMAGE_ID` 设为构建或部署记录中预期的镜像配置摘要（`sha256:` 加 64 位小写十六进制字符）。核验无需本地 Docker。containerd 镜像库要求 Docker Engine API 1.48 或更新版本以读取 descriptor；在远端证明 manifest 与配置摘要的对应关系时，还需要 `tar`。
 
 ```bash
 sshx docker verify -h=prod-web myapp:git-a1b2c3d --image-id="$EXPECTED_IMAGE_ID" \
@@ -655,7 +665,8 @@ sshx --password-delete=root
 
 ### 使用已存储的密码
 
-保存密码后,以 `sudo` 开头的命令会自动从系统密钥链中检索密码:
+只有开头的 `sudo` 发出认证提示时 sshx 才读取已保存的密码。显式的
+`sudo -n` / `sudo --non-interactive` 原样执行，不套自动填密包装、不查凭据：
 
 ```bash
 # 1. 首先保存 sudo 密码
@@ -901,7 +912,8 @@ sshx ros -h=router script put bootstrap --source=@./setup.rsc
 
 高危破坏性命令（如 `reset-configuration`、`reboot`、`shutdown`、`disk format` 等）被安全门禁严格拦截，必须显式传入 `--force` 才能执行。
 
-RouterOS 命令输出会尽力脱敏，下载到本地的文件保留原始字节。
+RouterOS 的显示输出会脱敏可识别的凭据，包括折行 token 参数和容器环境变量值。
+`--raw` 只跳过结构化解析，不关闭脱敏。下载到本地的文件保留原始字节。
 设置 `--host-type=routeros` 可以使用 RouterOS 专用探测。
 
 ### 核验命名脚本的属性
@@ -923,6 +935,8 @@ sshx ros -h=router verify --object=system-script --name=nightly-export \
 设备不支持原子替换时，可给上传加 `--allow-non-atomic`。
 sshx 会校验暂存内容，将旧文件移到返回的 `backup_path`，
 再发布新文件，期间目标路径可能短暂缺失。慢速上传的进度写入 stderr。
+主机间中转也在 stderr 报告进度，`--quiet` 可静默。创建目的目录和设置传输预算参见
+[SFTP 工作流](docs/zh/sftp.md)。
 
 ## 开发
 

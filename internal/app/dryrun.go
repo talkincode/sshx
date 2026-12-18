@@ -755,7 +755,7 @@ func fillDryRunEffects(config *sshclient.Config, plan *dryRunPlan) {
 	case "ssh":
 		plan.WouldConnect = canProceed
 		plan.WouldExecute = plan.WouldConnect
-		plan.WouldReadSecret = canProceed && plan.UsesSudo && config.SudoKey != ""
+		plan.WouldReadSecret = canProceed && sshclient.CommandAllowsSudoAutofill(config.Command) && config.SudoKey != ""
 		plan.WouldMutateRemote = plan.WouldExecute
 	case "sftp":
 		plan.WouldConnect = canProceed

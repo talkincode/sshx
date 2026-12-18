@@ -2,11 +2,24 @@ package textsafe
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"unicode"
 )
 
 const maxTimeBoundLen = 128
+
+var compactJournalSince = regexp.MustCompile(`^[0-9]+[smhd]$`)
+
+func journalSince(value string) string {
+	// journalctl parses timestamps, not bare durations. Interpret the CLI's
+	// compact shorthand as an offset into the past; leave explicit timestamps
+	// and already signed time specifications alone.
+	if compactJournalSince.MatchString(value) {
+		return "-" + value
+	}
+	return value
+}
 
 // ValidateJournalUnit accepts systemd unit names sshx is willing to put on argv.
 func ValidateJournalUnit(unit string) error {

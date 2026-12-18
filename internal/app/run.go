@@ -11,7 +11,6 @@ import (
 	"github.com/talkincode/sshx/internal/execution"
 	"github.com/talkincode/sshx/internal/keyringstore"
 	"github.com/talkincode/sshx/internal/sshclient"
-	"github.com/talkincode/sshx/pkg/logger"
 )
 
 // keyringSecrets adapts the OS keyring to typed credential roles.
@@ -127,12 +126,16 @@ func HandleRun(config *sshclient.Config, audit *auditRecorder) error {
 		return reportRunRequestFailure(config, audit, execErr)
 	}
 
-	recordRunAudit(audit, config, req, snap, outcome)
+	persistenceStatus := recordRunAudit(audit, config, req, snap, outcome)
 	reportRunSudoPromptFailures(config, outcome, req.Action.Command)
 
 	// Single-target --json emits one versioned result document.
 	if req.JSONOutput && !req.JSONLOutput && outcome.Single != nil {
-		if err := encodeJSON(outcome.Single); err != nil {
+		result := struct {
+			*execution.Result
+			AuditStatus string `json:"audit_status"`
+		}{outcome.Single, persistenceStatus}
+		if err := encodeJSON(result); err != nil {
 			return fmt.Errorf("%w: deliver run result: %w", execution.ErrLocalIO, err)
 		}
 	}
@@ -150,9 +153,8 @@ func HandleRun(config *sshclient.Config, audit *auditRecorder) error {
 
 // reportRunSudoPromptFailures explains a per-target sudo refusal that sshx
 // cannot auto-fill: the stored password only rewrites a leading sudo, so a
-// mid-command sudo stops with "a password is required". It writes straight to
-// stderr because the caller explaining a failure may be running with
-// diagnostics quieted, and stdout must keep exactly one result document.
+// mid-command sudo stops with "a password is required". Hints go to the human
+// notice stream independently of the configured log level.
 func reportRunSudoPromptFailures(config *sshclient.Config, outcome execution.RunOutcome, command string) {
 	hint, needed := sshclient.NonLeadingSudoHint(command)
 	if !needed {
@@ -426,11 +428,13 @@ func buildRunRequest(config *sshclient.Config) (*execution.Request, *execution.P
 			req.Action.Intent = execution.IntentRead
 		}
 	}
-	if hint, needed := sshclient.NonLeadingSudoHint(req.Action.Command); needed {
-		// Non-interactive sessions cannot answer a mid-command sudo prompt and
-		// auto-fill only rewrites the leading token. Say so before connecting.
-		req.Action.SudoAutofillSkipped = true
-		writeDiagnosticNote(noticeWriter(config), "%s\n", hint)
+	if !req.Action.UseSudo {
+		if hint, needed := sshclient.NonLeadingSudoHint(req.Action.Command); needed {
+			// Non-interactive sessions cannot answer a mid-command sudo prompt and
+			// auto-fill only rewrites the leading token. Say so before connecting.
+			req.Action.SudoAutofillSkipped = true
+			writeDiagnosticNote(noticeWriter(config), "%s\n", hint)
+		}
 	}
 	if req.Policy.FailureMode == "" {
 		req.Policy.FailureMode = execution.FailureContinue
@@ -518,9 +522,9 @@ func runnerFromConfig(config *sshclient.Config, payload *execution.Payload) stri
 	return ""
 }
 
-func recordRunAudit(audit *auditRecorder, config *sshclient.Config, req *execution.Request, snap execution.TargetSnapshot, outcome execution.RunOutcome) {
+func recordRunAudit(audit *auditRecorder, config *sshclient.Config, req *execution.Request, snap execution.TargetSnapshot, outcome execution.RunOutcome) string {
 	if audit == nil {
-		return
+		return "disabled"
 	}
 	audit.event.Mode = "run"
 	audit.event.Action = req.Action.Kind
@@ -550,12 +554,29 @@ func recordRunAudit(audit *auditRecorder, config *sshclient.Config, req *executi
 		audit.event.ExitCode = &code
 		audit.event.Outcome = auditStatus{Status: "failed", ErrorKind: "aggregate", Message: fmt.Sprintf("succeeded=%d failed=%d skipped=%d uncertain=%d", outcome.Counts.Succeeded, outcome.Counts.Failed, outcome.Counts.Skipped, outcome.Counts.Uncertain)}
 	}
-	// Per-target audit lines are best-effort additional records.
+	// Per-target audit lines are best-effort additional records. Persistence
+	// status must stay independent of the execution outcome and fingerprint.
+	var firstTargetErr error
+	var failedTargets int
 	for _, tr := range outcome.Results {
 		if auditErr := writeTargetAudit(config, outcome.RunID, req, tr); auditErr != nil {
-			logger.GetLogger().Error("failed to write target audit event: %v", auditErr)
+			failedTargets++
+			if firstTargetErr == nil {
+				firstTargetErr = auditErr
+			}
 		}
 	}
+	// An unwritable destination often affects all events. If the parent write
+	// fails, RunContext issues the one warning; otherwise summarize any failed
+	// target writes here. finish caches the result rather than appending twice.
+	if auditErr := audit.finish(config, nil); auditErr != nil {
+		return "failed"
+	}
+	if failedTargets != 0 {
+		writeDiagnosticNote(noticeWriter(config), "sshx: warning: failed to write audit event for %d target(s): %v\n", failedTargets, firstTargetErr)
+		return "failed"
+	}
+	return "written"
 }
 
 func writeTargetAudit(config *sshclient.Config, runID string, req *execution.Request, tr execution.TargetResult) error {

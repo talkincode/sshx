@@ -14,10 +14,10 @@ sshx run --target=prod-web --script-file=./check.sh --dry-run --json
 
 - 选择器只解析已配置主机；字面地址用 `--address=`，不能进入 group/tag 扩散。
 - 脚本经 SSH stdin 原样传输，不经本地 `strings.Join` 拼装。
-- `--sudo` 会把选定的脚本解释器整体交给 sudo 运行。不要在脚本里再嵌套 sudo 命令：脚本占用了 stdin，sshx 无法再向嵌套 sudo 注入密码。
+- `--sudo` 会提权运行选定的脚本解释器，或用特权 shell 执行命令（已经以 `sudo` 开头的命令不再额外套壳）。不要在脚本里再嵌套 sudo 命令：sshx 无法向嵌套 sudo 注入密码。
 - 脚本的 `#!` 行决定解释器，`#!/usr/bin/env bash` 会真正用 bash 执行（`set -o pipefail`、数组、`[[ ]]` 都可用）。可用 `--shell=NAME` 覆盖。支持 `sh`、`bash`、`zsh`、`dash`、`ksh`、`ash`；其他解释器在本地就以 `error_kind: config` 拒绝，不建立连接。最终解释器体现在 `action.script_runner`。
 - dry-run/结果暴露 payload SHA-256 与字节数，默认不回传脚本全文。
-- 多主机 `--jsonl` 输出 `run_started` / `target_*` / `run_finished`。
+- 多主机 `--json` 或 `--jsonl` 输出 `run_started` / `target_*` / `run_finished` JSONL；单主机 `--json` 只输出一个对象。
 - 多主机退出码：`0` 全成功，`1` 部分失败/跳过/不确定，`255` 请求级失败。
 - 高风险绕过需显式 CLI；`sshx run` 还要求 `--bypass-reason=`。
 - 不再隐式加载工作目录 `.env`；`SSH_FORCE` 等环境变量不能授权信任降级。

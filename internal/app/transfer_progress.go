@@ -6,11 +6,15 @@ import (
 )
 
 func uploadProgress(w io.Writer) func(string, int64, int64) {
-	start := time.Now()
+	return transferProgress(w, time.Now)
+}
+
+func transferProgress(w io.Writer, clock func() time.Time) func(string, int64, int64) {
+	start := clock()
 	var last, phaseStart time.Time
 	var currentPhase string
 	return func(phase string, done, total int64) {
-		now := time.Now()
+		now := clock()
 		if phase != currentPhase {
 			currentPhase, phaseStart, last = phase, now, time.Time{}
 		}

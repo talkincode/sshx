@@ -175,10 +175,10 @@ usage, and `sshx <verb> --help --json` returns the same blocks as
 `sshx.help.v1` (`sshx text --help --json` keeps its structured
 `sshx.text.help.v1` document). Read the verb's help before guessing flag names.
 
-Under `--json`, stdout carries the machine document and nothing else; human
-notices (deprecation warnings, narration) go to stderr. Pass `--quiet` when you
-merge the streams (`2>&1`): it suppresses the notices, so the merged stream still
-parses while failures keep their JSON `error_kind`/`error`.
+Under `--json`, stdout carries one machine document for single-target execution;
+multi-target `run` emits JSONL. Parse stdout separately from human diagnostics
+on stderr. `--quiet` suppresses notices such as audit warnings and progress, not
+the result's `error_kind`, `error` or `audit_status`.
 
 Selectors resolve only configured host aliases. Literal addresses require
 `--address=` and cannot enter group/tag fan-out. Zero matches is exit `255`
@@ -191,6 +191,8 @@ and working-directory `.env` files do not authorize bypasses.
 
 SSH login secrets use `--ssh-password-key` / `ssh_password_key`. Sudo secrets
 use `-pk` / `sudo_password_key` (legacy `password_key` is sudo-only).
+`run --sudo` elevates a script interpreter or command shell. An explicit leading
+`sudo` retains its options; `sudo -n` opts out of any keyring lookup or auto-fill.
 
 ## Preview before executing: use `--dry-run --json`
 
@@ -371,6 +373,12 @@ existing `--sudo` path when the host's Docker access requires it.
   config ID and remote Docker/Compose access. Local Docker is optional for verification.
   Docker actions are available through the CLI.
 
+Push/deploy can pin a config digest or a verified local single-image manifest
+digest with `--image-id`. Report and reuse the canonical config digest in
+`docker.outcome.image_id` for verification. A Buildx index is not transferred;
+if attestations are not required, build only the target platform with
+`--load --provenance=false --sbom=false`. Never silently omit required attestations.
+
 ### Example on appserver
 
 Replace the example image tag, remote Compose path, and service name with the
@@ -502,8 +510,10 @@ Safety contract (what an agent must expect):
   `--row-threshold` (default 1000) get a full-table CSV snapshot. The snapshot
   and mutation run under one database transaction and table write lock, so no
   row can enter the affected set between backup and execution. Backups land
-  on the remote host under `~/.sshx/sql-backups/` (`--backup-dir=` to override)
-  with owner-only permissions and the JSON result carries a `restore_hint`.
+  on the remote host under `~/.sshx/sql-backups/`. Use `--backup-dir=` for a
+  dedicated path on the intended filesystem with enough free space. A failed
+  or uncertain backup can leave partial data; `backup.path` alone is not a
+  restore point. Check `evidence.backup_status` and `backup.restore_hint`.
   A catalog preflight blocks automatic execution when triggers, rewrite rules,
   partitions, or cascading referential actions can affect related tables.
   Continue only after an independent backup with `--force --no-backup`. UPSERT

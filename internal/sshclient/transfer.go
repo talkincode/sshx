@@ -81,12 +81,16 @@ func (c *SSHClient) TransferToResult(dst *SSHClient, srcPath, dstPath string) (o
 	}
 	out.DestinationPath = dstPath
 	out.directory = srcInfo.IsDir()
-	err = transferEntry(ctx, srcSFTP, dstSFTP, srcPath, dstPath, srcInfo, out)
+	options := remotePublishOptions{relay: true}
+	if c.config != nil {
+		options.progress = c.config.TransferProgress
+	}
+	err = transferEntry(ctx, srcSFTP, dstSFTP, srcPath, dstPath, srcInfo, out, options)
 	out.operationComplete = err == nil
 	return out, err
 }
 
-func transferEntry(ctx context.Context, source, destination *sftp.Client, srcPath, dstPath string, info os.FileInfo, out *SFTPOutcome) error {
+func transferEntry(ctx context.Context, source, destination *sftp.Client, srcPath, dstPath string, info os.FileInfo, out *SFTPOutcome, options remotePublishOptions) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -104,7 +108,7 @@ func transferEntry(ctx context.Context, source, destination *sftp.Client, srcPat
 		// SFTP directory order is server-dependent; keep partial execution reproducible.
 		sort.Slice(files, func(i, j int) bool { return files[i].Name() < files[j].Name() })
 		for _, child := range files {
-			if err := transferEntry(ctx, source, destination, remotePathJoin(srcPath, child.Name()), remotePathJoin(dstPath, child.Name()), child, out); err != nil {
+			if err := transferEntry(ctx, source, destination, remotePathJoin(srcPath, child.Name()), remotePathJoin(dstPath, child.Name()), child, out, options); err != nil {
 				return err
 			}
 		}
@@ -132,5 +136,5 @@ func transferEntry(ctx context.Context, source, destination *sftp.Client, srcPat
 		}
 	}
 	mode := info.Mode()
-	return publishRemoteFile(ctx, destination, file, "remote_io", info.Size(), &mode, &entry)
+	return publishRemoteFileWithOptions(ctx, destination, file, "remote_io", info.Size(), &mode, &entry, options)
 }

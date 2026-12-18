@@ -332,8 +332,11 @@ tests.
 3. **Sudo conversation is separate from application stdin.** Never interpolate
    credentials into argv/env or unconditionally prefix them to a script/SQL
    stream. `sudoExchange` sends a credential only on a nonce-bound prompt and
-   payload only after child readiness; NOPASSWD/cache/root must consume no
-   credential. Test both branches with actual shells and disposable native sudo.
+   payload only after the wrapper consumes and acknowledges the non-secret
+   handoff. Unconsumed authentication input must not reach the application.
+   NOPASSWD/cache/root must not consume a credential; explicitly noninteractive
+   `sudo -n` runs without auto-fill. Filter a sent credential from both output
+   streams before display/capture. Test with actual shells and disposable native sudo.
    Human `login --sudo` leaves authentication to the TTY; it never prefills a secret.
 4. **Sudo auto-fill only supports leading `sudo`.** `CommandUsesSudo` returns
    true only when the remote command starts with `sudo`. The readiness wrapper
@@ -342,6 +345,8 @@ tests.
    wrappers or pipelines is left untouched and is never silently ignored: sshx
    warns on stderr before connecting and again when the remote reports
    `sudo: a password is required`, suggesting `sudo sh -c "<command>"`.
+   Explicit `run --sudo` elevates the command shell when no leading sudo was
+   supplied. Its wrapper is bound into the reviewed plan.
 5. **Command safety checks.** Destructive operations (`rm -rf /`, `mkfs`, `dd`,
    fork bombs, `curl | sh`, critical file edits, shutdown/reboot) are blocked
    unless `--force`/`-f` or `--no-safety-check` is given. Matching happens on

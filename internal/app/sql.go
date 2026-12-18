@@ -84,6 +84,7 @@ type sqlRun struct {
 	estimatedRows *int64
 	affectedRows  *int64
 	backup        *sqlBackupJSON
+	backupFailure string
 	explainPlan   string
 	// credSource/credCache describe remote credential resolution for the
 	// audit trail and JSON result ("hit", "stored", "resolved").
@@ -465,8 +466,8 @@ func (r *sqlRun) explainPhase() error {
 		return nil
 	}
 
-	// SQLite EXPLAIN QUERY PLAN has no Plan Rows estimate. L1 uses it only
-	// for --explain; DML backup always snapshots the table or the whole file.
+	// SQLite EXPLAIN QUERY PLAN has no Plan Rows estimate; its backup strategy
+	// does not use a count, so only run it for --explain.
 	if sqlsafe.NormalizeEngine(r.config.SQLEngine) == sqlsafe.EngineSQLite && !r.config.SQLExplainOnly {
 		return nil
 	}
@@ -499,7 +500,7 @@ func (r *sqlRun) explainPhase() error {
 		return nil
 	}
 	r.estimatedRows = &rows
-	logger.GetLogger().Info("EXPLAIN estimates %d affected row(s)", rows)
+	logger.GetLogger().Info("EXPLAIN row estimate: %d", rows)
 	return nil
 }
 
@@ -531,7 +532,6 @@ func (r *sqlRun) backupPhase() error {
 		path = strings.TrimSuffix(path, ".csv") + ".mysql-hex"
 	}
 	r.backup.Path = path
-	r.backup.RestoreHint = sqlsafe.RestoreHintFor(r.config.SQLEngine, plan, path)
 	if scopeErr := sqlsafe.CheckBackupScope(r.cls, plan, r.opts); scopeErr != nil {
 		r.evidence.BackupStatus = "not_performed"
 		kind := "blocked"
@@ -616,7 +616,12 @@ func (r *sqlRun) executePhase() error {
 	if command.Protocol != nil {
 		observed, parseErr := command.Protocol.Parse(res.Stdout)
 		r.affectedRows = observed.AffectedRows
+		r.backupFailure = observed.BackupFailure
 		r.evidence = command.Protocol.Summarize(observed, parseErr == nil)
+		if observed.BackupReady && r.backup != nil {
+			plan := sqlsafe.BackupPlan{Kind: sqlsafe.BackupKind(r.backup.Kind), Table: r.backup.Table}
+			r.backup.RestoreHint = sqlsafe.RestoreHintFor(r.config.SQLEngine, plan, r.backup.Path)
+		}
 		res.Stdout = observed.Stdout
 		evidenceErr = parseErr
 	}
@@ -701,7 +706,7 @@ func (r *sqlRun) reportExplainOnly() error {
 		return fmt.Errorf("%w: deliver SQL plan: %w", execution.ErrLocalIO, writeErr)
 	}
 	if r.estimatedRows != nil {
-		logger.GetLogger().Info("Estimated affected rows: %d", *r.estimatedRows)
+		logger.GetLogger().Info("Estimated rows: %d", *r.estimatedRows)
 	}
 	return nil
 }
@@ -718,13 +723,20 @@ func (r *sqlRun) failWithExit(kind string, res sshclient.ExecResult, failErr err
 	if res.ExitCode >= 0 {
 		safeErr = fmt.Errorf("database operation failed during %s with status %d", r.phase, res.ExitCode)
 		auditErr = safeErr
-		if kind == "protocol_error" || kind == "verification_failed" {
+		switch {
+		case r.backupFailure != "" && r.backup != nil:
+			safeErr = sqlBackupFailureError(r.backupFailure, r.backup.Path)
+			auditErr = fmt.Errorf("remote SQL backup failed (%s)", r.backupFailure)
+		case kind == "protocol_error" || kind == "verification_failed":
 			safeErr = failErr
 			auditErr = failErr
-		} else if detail := firstNonEmptyLine(res.Stderr, res.Stdout); detail != "" {
+		}
+		if kind != "protocol_error" && kind != "verification_failed" {
 			// Preserve legacy CLI diagnostics, but never copy arbitrary
-			// database data or client stderr into the audit error field.
-			safeErr = fmt.Errorf("%s: %s", safeErr.Error(), redactSensitiveText(detail))
+			// database rows into the error, or client stderr into the audit.
+			if detail := firstNonEmptyLine(res.Stderr); detail != "" {
+				safeErr = fmt.Errorf("%w: %s", safeErr, redactSensitiveText(detail))
+			}
 		}
 	}
 	// A missing client is a host configuration problem, not a statement
@@ -754,22 +766,33 @@ func (r *sqlRun) failWithExit(kind string, res sshclient.ExecResult, failErr err
 		return finalErr
 	}
 	if res.ExitCode > 0 {
-		if strings.TrimSpace(res.Stderr) != "" {
-			if _, writeErr := fmt.Fprint(os.Stderr, res.Stderr); writeErr != nil {
-				return fmt.Errorf("%w: deliver SQL diagnostic: %w", execution.ErrLocalIO, writeErr)
-			}
+		diagnostic := res.Stderr
+		if r.backupFailure != "" || kind == "config" || strings.TrimSpace(diagnostic) == "" {
+			diagnostic = result.Error + "\n"
+		}
+		if _, writeErr := fmt.Fprint(os.Stderr, diagnostic); writeErr != nil {
+			return fmt.Errorf("%w: deliver SQL diagnostic: %w", execution.ErrLocalIO, writeErr)
 		}
 		return &ExitError{Code: res.ExitCode}
 	}
 	return failErr
 }
 
-func firstNonEmptyLine(chunks ...string) string {
-	for _, chunk := range chunks {
-		for _, line := range strings.Split(chunk, "\n") {
-			if s := strings.TrimSpace(line); s != "" {
-				return s
-			}
+func sqlBackupFailureError(reason, path string) error {
+	action := "write the preimage without overwriting an existing file"
+	switch reason {
+	case "directory_failed":
+		action = "prepare the owner-only backup directory"
+	case "workspace_failed":
+		action = "prepare backup staging files"
+	}
+	return fmt.Errorf("could not %s for SQL backup %q; check remote permissions and free space, or pass --backup-dir=<absolute-path> on the intended filesystem", action, path)
+}
+
+func firstNonEmptyLine(chunk string) string {
+	for line := range strings.SplitSeq(chunk, "\n") {
+		if s := strings.TrimSpace(line); s != "" {
+			return s
 		}
 	}
 	return ""

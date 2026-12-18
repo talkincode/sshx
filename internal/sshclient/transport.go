@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 
 	"github.com/pkg/sftp"
@@ -91,7 +92,27 @@ func (c *SSHClient) newSFTPClient() (*sftp.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	client, err := sftp.NewClient(conn, sftpClientOptions()...)
+	// pkg/sftp.NewClient closes its session stdin and waits for output EOF.
+	// A subsystem that stays alive after stdin EOF can hang a fully verified
+	// operation. Use the channel itself so Close sends SSH CHANNEL_CLOSE,
+	// without closing the transport or any other session on it.
+	channel, requests, err := conn.OpenChannel("session", nil)
+	if err != nil {
+		return nil, c.transportError("remote_io", "open SFTP session", err)
+	}
+	go ssh.DiscardRequests(requests)
+	ok, err := channel.SendRequest("subsystem", true, ssh.Marshal(struct{ Name string }{"sftp"}))
+	if err != nil || !ok {
+		_ = channel.Close() //nolint:errcheck // discard a channel that cannot run SFTP
+		if err == nil {
+			err = errors.New("ssh: subsystem request failed")
+		}
+		return nil, c.transportError("remote_io", "open SFTP session", err)
+	}
+	go func() {
+		_, _ = io.Copy(io.Discard, channel.Stderr()) //nolint:errcheck // drain the SSH window until channel close
+	}()
+	client, err := sftp.NewClientPipe(channel, channel, sftpClientOptions()...)
 	if err != nil {
 		return nil, c.transportError("remote_io", "open SFTP session", err)
 	}

@@ -86,6 +86,33 @@ func TestContractGoldenJSONL(t *testing.T) {
 	}
 }
 
+// Multiple selected aliases keep the existing JSONL exception to --json.
+func TestContractGoldenJSONFanoutUsesJSONL(t *testing.T) {
+	home := t.TempDir()
+	for _, alias := range []string{"fixture-a", "fixture-b"} {
+		server := startSSHServer(t, serverOptions{})
+		add := runSSHX(t, home, []string{
+			"--host-add", "--host-name=" + alias, "--host=" + server.host,
+			"--port=" + server.port, "--user=operator", "--json",
+		}, nil)
+		require.Zero(t, add.exitCode, add.stdout+add.stderr)
+	}
+	got := runSSHX(t, home, []string{
+		"run", "--host=fixture-a", "-h=fixture-b", "--password-only",
+		"--accept-unknown-host", "--concurrency=1", "--json", "--", "probe",
+	}, map[string]string{"SSH_PASSWORD": operatorPassword})
+	require.Zero(t, got.exitCode, got.stdout+got.stderr)
+	events := goldenLines(t, got.stdout)
+	want := []string{"run_started", "target_started", "target_finished", "target_started", "target_finished", "run_finished"}
+	require.Len(t, events, len(want))
+	for i, event := range events {
+		doc := requireContractObject(t, event)
+		assert.Equal(t, "sshx.event.v1", doc["schema_version"])
+		assert.Equal(t, want[i], doc["kind"])
+		assert.Equal(t, json.Number(strconv.Itoa(i+1)), doc["sequence"])
+	}
+}
+
 func decodeGoldenDocument(t *testing.T, text string) any {
 	t.Helper()
 	require.True(t, json.Valid([]byte(text)), "not exactly one JSON document: %s", text)

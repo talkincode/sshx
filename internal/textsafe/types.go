@@ -184,6 +184,7 @@ func (r *Request) Normalize() error {
 		if err := ValidateTimeBound(r.Since); err != nil {
 			return fmt.Errorf("invalid --since: %w", err)
 		}
+		r.Since = journalSince(r.Since)
 		if err := ValidateTimeBound(r.Until); err != nil {
 			return fmt.Errorf("invalid --until: %w", err)
 		}
@@ -221,7 +222,7 @@ func (r *Request) Normalize() error {
 			presets = append(presets, p)
 		}
 	}
-	if len(presets) == 0 && r.Pattern == "" && r.AroundLine == 0 && r.Offset == 0 {
+	if len(presets) == 0 && r.Pattern == "" && r.AroundLine == 0 && r.Offset == 0 && r.Limit == 0 && r.Tail == 0 {
 		presets = []string{"exception", "error", "panic", "oom"}
 	}
 	r.Presets = presets

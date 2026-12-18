@@ -122,9 +122,10 @@ func (c Conn) ExecuteCommand(stmt string) RemoteCommand {
 // SELECT-invoked functions cannot mutate persistent database state.
 func (c Conn) ExecuteReadCommand(stmt string) RemoteCommand {
 	p := newProtocol(EnginePostgres, stmt, false, false)
+	// Suppress the wrapper's transaction tags, not the user's SELECT output.
 	return RemoteCommand{
 		Command:  c.wrap(shellJoin(c.dockerArgv(c.psqlArgv()))),
-		Stdin:    p.psql("start", "1") + "\nBEGIN TRANSACTION READ ONLY;\n" + statementSQL(stmt) + "\nCOMMIT;\n" + p.psql("commit", "acknowledged") + "\n",
+		Stdin:    p.psql("start", "1") + "\n\\set QUIET 1\nBEGIN TRANSACTION READ ONLY;\n\\unset QUIET\n" + statementSQL(stmt) + "\n\\set QUIET 1\nCOMMIT;\n" + p.psql("commit", "acknowledged") + "\n",
 		Protocol: p,
 	}
 }
@@ -171,7 +172,8 @@ func (c Conn) ExecuteWithBackupCommand(stmt, table, where, path string, kind Bac
 		p.psql("start", "1"),
 		"BEGIN;",
 		"LOCK TABLE " + table + " IN SHARE ROW EXCLUSIVE MODE;",
-		"SELECT 1 / (CASE WHEN " + relatedEffectsExpression(table, mutationVerb(stmt)) + " THEN 0 ELSE 1 END);",
+		"SELECT 1 / (CASE WHEN " + relatedEffectsExpression(table, mutationVerb(stmt)) + " THEN 0 ELSE 1 END) AS sshx_guard_ok",
+		"\\gset",
 	}
 	lines = append(lines,
 		p.psql("copy", "begin"),
@@ -254,14 +256,6 @@ func relatedEffectsExpression(table, verb string) string {
 )`, regclass, regclass, constraintPredicate, regclass, regclass, regclass)
 }
 
-func mkdirPrefix(path string) string {
-	if idx := strings.LastIndex(path, "/"); idx > 0 {
-		dir := maybeQuote(path[:idx])
-		return "umask 077; mkdir -p " + dir + " && chmod 700 " + dir + " && "
-	}
-	return "umask 077; "
-}
-
 func maybeQuote(s string) string {
 	if safeArgRE.MatchString(s) {
 		return s
@@ -297,6 +291,9 @@ func BackupPath(dir, database, table string, kind BackupKind) string {
 func sanitizePathComponent(s string) string {
 	var b strings.Builder
 	for _, r := range s {
+		if b.Len() == 88 {
+			break // leave room for both components, timestamp, extension and stream workspace suffix
+		}
 		switch {
 		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '_', r == '-':
 			b.WriteRune(r)
@@ -376,15 +373,24 @@ func WrapSudoStdin(command string) string {
 
 var safeArgRE = regexp.MustCompile(`^[A-Za-z0-9_@%+=:,./-]+$`)
 
-// ParseExplainRows extracts the top-level plan row estimate from
-// EXPLAIN (FORMAT JSON) output.
+type postgresExplainNode struct {
+	NodeType           string                `json:"Node Type"`
+	ParentRelationship string                `json:"Parent Relationship"`
+	Rows               *int64                `json:"Plan Rows"`
+	Plans              []postgresExplainNode `json:"Plans"`
+}
+
+// ParseExplainRows extracts the estimated result or mutation candidate count.
+// A ModifyTable node without RETURNING ordinarily emits no rows; its zero
+// is not an estimate of rows to be changed. Use its one regular input plan
+// when identifiable, or return -1 for an unavailable estimate.
 func ParseExplainRows(output string) (int64, error) {
 	start := strings.Index(output, "[")
 	if start < 0 {
 		return 0, fmt.Errorf("no JSON plan found in EXPLAIN output")
 	}
 	var plans []struct {
-		Plan map[string]any `json:"Plan"`
+		Plan *postgresExplainNode `json:"Plan"`
 	}
 	if err := json.Unmarshal([]byte(output[start:]), &plans); err != nil {
 		return 0, fmt.Errorf("failed to parse EXPLAIN JSON: %w", err)
@@ -392,11 +398,35 @@ func ParseExplainRows(output string) (int64, error) {
 	if len(plans) == 0 || plans[0].Plan == nil {
 		return 0, fmt.Errorf("EXPLAIN JSON contains no plan")
 	}
-	rows, ok := plans[0].Plan["Plan Rows"].(float64)
-	if !ok {
-		return 0, fmt.Errorf("EXPLAIN plan has no Plan Rows estimate")
+	root := plans[0].Plan
+	if root.Rows == nil || *root.Rows < 0 {
+		return 0, fmt.Errorf("EXPLAIN plan has no valid Plan Rows estimate")
 	}
-	return int64(rows), nil
+	if root.NodeType != "ModifyTable" || *root.Rows != 0 {
+		return *root.Rows, nil
+	}
+	var input *postgresExplainNode
+	for i := range root.Plans {
+		child := &root.Plans[i]
+		switch child.ParentRelationship {
+		case "InitPlan", "SubPlan":
+			continue
+		case "", "Outer", "Member":
+			if input != nil {
+				return -1, nil
+			}
+			input = child
+		default:
+			return -1, nil
+		}
+	}
+	if input == nil || input.Rows == nil {
+		return -1, nil
+	}
+	if *input.Rows < 0 {
+		return 0, fmt.Errorf("EXPLAIN input plan has an invalid Plan Rows estimate")
+	}
+	return *input.Rows, nil
 }
 
 var commandTagRE = regexp.MustCompile(`^(INSERT \d+ (\d+)|(UPDATE|DELETE|MERGE|COPY|SELECT) (\d+))\s*$`)

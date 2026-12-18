@@ -30,6 +30,26 @@ func TestPlanRunSudoIsIndependentOfAggregateRisk(t *testing.T) {
 	require.NotEqual(t, first.PlanHash, second.PlanHash)
 }
 
+func TestPlanRunCommandSudoCannotReuseLegacyApproval(t *testing.T) {
+	config := planTestConfig(t)
+	request := &execution.Request{Action: execution.ActionSpec{
+		Kind: execution.ActionCommand, Command: "id -u", UseSudo: true,
+	}}
+	snapshot := execution.TargetSnapshot{Count: 1, Targets: []execution.ResolvedTarget{{
+		Address: config.Host, Port: config.Port, User: config.User, KeyPath: config.KeyPath,
+	}}}
+	plan, err := prepareRunPlan(config, request, &snapshot, nil)
+	require.NoError(t, err)
+	require.True(t, plan.Effects.Privileged)
+	require.Equal(t, "sh-c", plan.Inputs["sudo_command_wrapper"])
+	legacy := *plan
+	delete(legacy.Inputs, "sudo_command_wrapper")
+	require.NoError(t, legacy.Seal())
+	config.ExpectPlan = legacy.PlanHash
+	_, err = prepareRunPlan(config, request, &snapshot, nil)
+	require.Equal(t, "plan_mismatch", execution.Classify(err))
+}
+
 func TestPlanTransferRetainsEndpointKeys(t *testing.T) {
 	config := planTestConfig(t)
 	sourceKey, destinationKey := config.KeyPath, filepath.Join(t.TempDir(), "destination-key")

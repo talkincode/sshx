@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/pkg/sftp"
@@ -143,4 +144,104 @@ func TestROSExecutionBoundaries(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "old", string(b))
 	})
+}
+
+func TestROSResultRedaction(t *testing.T) {
+	const (
+		detail  = "/container/envs/print detail"
+		write   = `/container/envs/set *1 value="fixture-wire two words"`
+		failure = "/container/envs/print terse"
+		stdout  = " 0   list=demo key=UNLABELED value=\"fixture-env-head\r\n     fixture-env-tail parsed-by-mistake=fixture-inner\" comment=ordinary\n"
+		stderr  = "notice --oauth-token-cache fixture-stderr-head\n      fixture-stderr-tail==\n      status=ordinary\n"
+		export  = "/container envs\nadd list=demo key=ANOTHER value=fixture-export\n/interface bridge\nadd name=ordinary value=ordinary\n"
+		errText = "failure: value=\"fixture-error first\n        fixture-error-tail\" reason=ordinary\n"
+	)
+	wire := make(chan string, 7)
+	server := startSSHServer(t, serverOptions{execHandler: func(ch ssh.Channel, cmd, _ string) {
+		wire <- cmd
+		switch cmd {
+		case detail:
+			_, _ = io.WriteString(ch, stdout)          //nolint:errcheck // fixture peer may disconnect
+			_, _ = io.WriteString(ch.Stderr(), stderr) //nolint:errcheck // fixture peer may disconnect
+		case write:
+			_, _ = io.WriteString(ch, "value: fixture-wire echo\nstatus: ordinary\n") //nolint:errcheck // fixture peer may disconnect
+		case failure:
+			_, _ = io.WriteString(ch.Stderr(), errText) //nolint:errcheck // fixture peer may disconnect
+		case "/export":
+			_, _ = io.WriteString(ch, export) //nolint:errcheck // fixture peer may disconnect
+		}
+		sendExitStatus(ch, 0)
+	}})
+	home := t.TempDir()
+	base := []string{"ros", "-h=" + server.host, "-p=" + server.port, "-u=operator", "--no-key", "--accept-unknown-host"}
+	env := map[string]string{"SSH_PASSWORD": operatorPassword, "SSHX_NO_AUDIT": "false", "SSHX_LOG_LEVEL": "debug"}
+	run := func(command string, flags ...string) cliResult {
+		args := append(append([]string{}, base...), flags...)
+		res := runSSHX(t, home, append(args, "raw", command), env)
+		select {
+		case observed := <-wire:
+			require.Equal(t, command, observed, "RouterOS receives the original bytes")
+		default:
+			t.Fatalf("no command reached RouterOS: %s %s", res.stdout, res.stderr)
+		}
+		for _, hidden := range []string{"fixture-env-", "fixture-inner", "fixture-stderr-", "fixture-wire", "fixture-error", "fixture-export"} {
+			assert.NotContains(t, res.stdout+res.stderr, hidden)
+		}
+		return res
+	}
+
+	result := run(detail, "--json")
+	require.Zero(t, result.exitCode, result.stdout+result.stderr)
+	var doc struct {
+		Stdout string
+		Stderr string
+		Data   []map[string]any
+	}
+	require.NoError(t, json.Unmarshal([]byte(result.stdout), &doc))
+	assert.Contains(t, doc.Stdout, "value=<redacted>")
+	assert.Contains(t, doc.Stderr, "--oauth-token-cache <redacted>")
+	assert.Contains(t, doc.Stderr, "status=ordinary")
+	require.Len(t, doc.Data, 1)
+	assert.Equal(t, "<redacted>", doc.Data[0]["value"])
+	assert.Equal(t, "ordinary", doc.Data[0]["comment"])
+	assert.NotContains(t, doc.Data[0], "parsed-by-mistake")
+
+	plain := run(detail)
+	require.Zero(t, plain.exitCode, plain.stderr)
+	assert.Equal(t, doc.Stdout, plain.stdout)
+	raw := run(detail, "--json", "--raw")
+	require.Zero(t, raw.exitCode, raw.stdout+raw.stderr)
+	var rawDoc map[string]any
+	require.NoError(t, json.Unmarshal([]byte(raw.stdout), &rawDoc))
+	assert.Equal(t, doc.Stdout, rawDoc["stdout"])
+	assert.NotContains(t, rawDoc, "data")
+
+	changed := run(write, "--json", "--allow-write")
+	require.Zero(t, changed.exitCode, changed.stdout+changed.stderr)
+	assert.Contains(t, changed.stdout, "value: <redacted>")
+	failed := run(failure)
+	require.Equal(t, 255, failed.exitCode, failed.stderr)
+	assert.Contains(t, failed.stderr, "reason=ordinary")
+	assert.Contains(t, failed.stderr, "<redacted>")
+	failedJSON := run(failure, "--json")
+	require.Equal(t, 255, failedJSON.exitCode, failedJSON.stdout+failedJSON.stderr)
+	assert.Contains(t, failedJSON.stdout, `"error_kind":"ros_command_error"`)
+	assert.Contains(t, failedJSON.stdout, "<redacted>")
+	exported := run("/export", "--allow-write")
+	require.Zero(t, exported.exitCode, exported.stderr)
+	assert.Contains(t, exported.stdout, "key=ANOTHER value=<redacted>")
+	assert.Contains(t, exported.stdout, "name=ordinary value=ordinary")
+
+	audit := runSSHX(t, home, []string{"audit", "query", "--json"}, nil)
+	require.Zero(t, audit.exitCode, audit.stderr)
+	assert.Contains(t, audit.stdout, "container/envs/set *1 value=")
+	for _, hidden := range []string{"fixture-wire", "fixture-error", "fixture-env-", "fixture-stderr-", "fixture-export"} {
+		assert.NotContains(t, audit.stdout, hidden)
+	}
+
+	plan := runSSHX(t, home, []string{"ros", "--dry-run", "--json", "container", "envs", "add", "key=UNLABELED", "value=fixture-preview two words"}, env)
+	require.Zero(t, plan.exitCode, plan.stderr)
+	assert.NotContains(t, plan.stdout+plan.stderr, "fixture-preview")
+	assert.NotContains(t, plan.stdout, "two words")
+	assert.Contains(t, strings.ReplaceAll(plan.stdout, `\u003c`, "<"), "<redacted")
 }

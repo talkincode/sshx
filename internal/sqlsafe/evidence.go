@@ -35,11 +35,12 @@ type Protocol struct {
 }
 
 type Observation struct {
-	Started      bool
-	BackupReady  bool
-	AffectedRows *int64
-	Committed    bool
-	Stdout       string
+	Started       bool
+	BackupReady   bool
+	BackupFailure string
+	AffectedRows  *int64
+	Committed     bool
+	Stdout        string
 }
 
 type ProtocolError struct{ Reason string }
@@ -102,16 +103,20 @@ func (p *Protocol) Parse(output string) (Observation, error) {
 		}
 		switch event {
 		case "start":
-			if value != "1" || o.Started {
+			if value != "1" || o.Started || o.BackupFailure != "" {
 				parseErr = &ProtocolError{Reason: "invalid or repeated start"}
 			} else {
 				o.Started = true
 			}
 		case "backup":
-			if value != "ready" || !p.Backup || !o.Started || o.BackupReady || o.AffectedRows != nil || o.Committed {
+			if !p.Backup || o.BackupReady || o.BackupFailure != "" || o.AffectedRows != nil || o.Committed {
 				parseErr = &ProtocolError{Reason: "unexpected backup acknowledgement"}
-			} else {
+			} else if value == "ready" && o.Started {
 				o.BackupReady = true
+			} else if validBackupFailure(value, o.Started) {
+				o.BackupFailure = value
+			} else {
+				parseErr = &ProtocolError{Reason: "invalid backup acknowledgement"}
 			}
 		case "affected":
 			n, err := strconv.ParseInt(value, 10, 64)
@@ -123,7 +128,7 @@ func (p *Protocol) Parse(output string) (Observation, error) {
 				o.AffectedRows = &n
 			}
 		case "commit":
-			if value != "acknowledged" || !o.Started || o.Committed {
+			if value != "acknowledged" || !o.Started || o.BackupFailure != "" || o.Committed {
 				parseErr = &ProtocolError{Reason: "invalid or repeated commit acknowledgement"}
 			} else {
 				o.Committed = true
@@ -135,6 +140,9 @@ func (p *Protocol) Parse(output string) (Observation, error) {
 	o.Stdout = visible.String()
 	if parseErr != nil {
 		return o, parseErr
+	}
+	if o.BackupFailure != "" {
+		return o, &VerificationError{Reason: "required backup could not be saved"}
 	}
 	if !o.Started {
 		return o, &ProtocolError{Reason: "missing start frame"}
@@ -149,6 +157,18 @@ func (p *Protocol) Parse(output string) (Observation, error) {
 		return o, &VerificationError{Reason: "commit was not acknowledged"}
 	}
 	return o, nil
+}
+
+func validBackupFailure(value string, started bool) bool {
+	switch value {
+	case "directory_failed", "workspace_failed":
+		return !started
+	case "write_failed":
+		// Opening the preimage file can fail before the SQL client starts.
+		return true
+	default:
+		return false
+	}
 }
 
 // Summarize is deliberately conservative about zero/matched rows. Unguarded
@@ -177,7 +197,9 @@ func (p *Protocol) Summarize(o Observation, verified bool) Evidence {
 	if p.Backup {
 		e.BackupStatus = "planned"
 		e.BackupFormat = p.BackupForm
-		if o.BackupReady {
+		if o.BackupFailure != "" {
+			e.BackupStatus = "failed"
+		} else if o.BackupReady {
 			e.BackupStatus = "ready"
 			e.BackupConsistency = "locked_preimage"
 		}

@@ -73,6 +73,7 @@ SSH Options:
 const usageRun = `
 Run Contract (preferred for Agents):
   sshx run --target=prod-web --json -- "systemctl is-active nginx"
+  sshx run --target=prod-web --sudo --json -- "id -u"
   sshx run --group=prod-web --tag=env=prod --concurrency=4 --jsonl -- "uptime"
   sshx run --target=prod-web --script-file=./check.sh --json
   cat ./check.sh | sshx run --target=prod-web --script-stdin --json
@@ -96,8 +97,9 @@ Run Contract (preferred for Agents):
     --stdin-file=PATH        forward data to command stdin; use - for local stdin
                              (redirected and piped stdin are also forwarded)
 
-  --sudo runs the whole script interpreter with sudo. Commands requiring sudo
-  start with a leading sudo instead. Piped command input is read up to EOF and
+  --sudo runs the selected script interpreter or the command in a privileged
+  shell. Commands already starting with sudo keep their explicit sudo options
+  and outer shell operators. Piped command input is read up to EOF and
   bounded by --max-payload-bytes. Do not embed sudo
   commands in a script: its stdin is occupied by the script, so sshx cannot
   inject the password for a nested sudo command.
@@ -176,16 +178,16 @@ Agent / Scripting Mode:
 
 const usageSudoAutoFill = `
 Sudo Auto-fill:
-  sshx auto-fills a sudo password only when the remote command starts with
-  sudo, for example:
+  sshx auto-fills only when the leading sudo asks for it, for example:
     sshx -h=host "sudo systemctl status nginx"
+  A leading sudo -n / --non-interactive runs without a wrapper or key lookup.
 
   Non-leading sudo is not auto-filled and does not trigger keyring lookup:
     sshx -h=host "sh -c 'sudo whoami'"
     sshx -h=host "echo sudo"
 
-  sshx warns on stderr when it sees a non-leading sudo, because the remote then
-  stops with "sudo: a password is required". Wrap the privileged part instead:
+  sshx warns on stderr for non-leading sudo: if it needs a password, sshx
+  cannot supply it. Wrap the privileged part or use run --sudo instead:
     sshx -h=host "sudo sh -c 'cd /data/app && docker compose up -d'"
 
   This keeps keyring lookup, stdin password injection, and future audit fields
@@ -274,7 +276,8 @@ SFTP Options:
 
   Add --json for structured operation/effect evidence. Size-only verification
   does not prove content equality. Partial recursive progress is not rolled
-  back as one atomic directory operation.
+  back as one atomic directory operation. Slow uploads report progress on
+  stderr unless --quiet is set.
 `
 
 const usageTransfer = `
@@ -286,6 +289,9 @@ Server-to-Server Transfer:
   recursive directory transfers, and preserves file permission bits.
   Both hosts can be configured host names (from ~/.sshx/settings.json)
   or IP addresses, each using its own SSH key/user/port from settings.
+  Slow relays report staging, publication and readback verification on stderr.
+  Use --quiet to suppress progress, and --host-timeout / --global-timeout to
+  budget the transfer (including verification); --timeout is for commands.
 `
 
 const usagePassword = `
@@ -421,7 +427,8 @@ Guarded SQL Execution:
                             row-filtered mutation when a row snapshot is unavailable
   --allow-full-table        Required for UPDATE/DELETE without a WHERE clause
   --no-backup               Skip pre-change backup (requires --force)
-  --backup-dir=PATH         Remote backup directory (default: ~/.sshx/sql-backups)
+  --backup-dir=PATH         Remote backup directory (default: ~/.sshx/sql-backups);
+                            choose a private location with sufficient free space
   --sudo                    Run sqlite3/psql via sudo -S (SSH user cannot open the file)
   --force, -f               Confirms DDL; destructive DDL also requires --no-backup
 
@@ -504,7 +511,7 @@ MikroTik RouterOS (ROS) over SSH:
     --dry-run               Emit execution plan JSON without modifying router
     --allow-write           Permit raw commands or mutations to alter state
     --force, -f             Bypass safety guardrails for destructive commands
-    --raw                   Execute without CLI response parsing
+    --raw                   Skip CLI response parsing; keep display redaction
     --ros-version=VER       RouterOS major version hint (v6, v7, auto)
     --source=@PATH          Local .rsc script file for script put
     --cleanup               Delete temporary remote files after workflow
@@ -522,9 +529,13 @@ Docker Image Push and Compose Deploy:
   Linux target must have Docker access and a matching platform. A verified
   image already present on the target skips the transfer. A conflicting
   destination tag fails without replacing the tag.
+  Image indexes (including attestation indexes) are not transferred. If
+  attestations are not needed, use a single-platform build with --load
+  --provenance=false --sbom=false in docker buildx build.
 
   --compression=none|gzip  SSH stream encoding for push/deploy (default none)
-  --image-id=SHA256        Pin the image config ID (required for verify)
+  --image-id=SHA256        Pin the config digest (required for verify); push/deploy
+                           also accept a proven local single-image manifest digest
   --sudo                   Run remote Docker commands through noninteractive sudo
   --compose=PATH           Absolute path to an existing remote Compose file
   --service=NAME           Select one service in that project
@@ -617,9 +628,9 @@ Text Dissection:
   --context=N               Neighbor lines (0..20)
   --around-line=L           Slice around a previous hit
   --offset=L --limit=N      Line window inside the scanned bytes
-  --tail=N                  Last N lines of the scanned window
+  --tail=N                  Last N lines of the scanned window (no default filter)
   --scan=start|end          File origin (default end)
-  --since= --until=         Journal time bounds (no shell metacharacters)
+  --since= --until=         Journal time bounds; --since=20m means 20 minutes ago
   --max-hits=N --max-bytes=N --max-scan-bytes=N
   --sudo                    Read with sudo -S
   --no-redact               Keep secret-shaped spans (default redacts)

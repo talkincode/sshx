@@ -208,3 +208,28 @@ func TestSQLRealPostgresRowsAndMembershipBackup(t *testing.T) {
 	assert.Contains(t, string(before), `"1","old"`)
 	assert.NotContains(t, string(before), "other")
 }
+
+func TestSQLRealPostgresExplainCountsCandidatesAndFailuresHideWrapperTags(t *testing.T) {
+	executor, password, table := realSQLFixture(t, EnginePostgres)
+	statement := "UPDATE " + table + " SET x='new' WHERE id IN (1,2)"
+	estimate, err := ParseExplainRows(runRealSQL(t, executor.ExplainCommand(statement), password, true))
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), estimate, "ModifyTable itself emits zero rows without RETURNING; its input does not")
+	cls, err := Classify(statement)
+	require.NoError(t, err)
+	backup, err := DecideBackup(cls, estimate, Options{RowThreshold: 1})
+	require.NoError(t, err)
+	assert.Equal(t, BackupReasonRowThresholdExceeded, backup.ReasonCode)
+	assert.Error(t, CheckBackupScope(cls, backup, Options{}))
+	state := runRealSQL(t, executor.ExecuteReadCommand("SELECT x FROM "+table+" WHERE id=1"), password, true)
+	assert.Contains(t, state, "old")
+
+	failure := runRealSQL(t, executor.ExecuteReadCommand("SELECT missing_column FROM "+table), password, false)
+	assert.Contains(t, failure, "missing_column")
+	assert.NotContains(t, failure, "\nBEGIN\n")
+	success := executor.ExecuteReadCommand("SELECT 'BEGIN' AS value")
+	observed, err := success.Protocol.Parse(runRealSQL(t, success, password, true))
+	require.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(observed.Stdout, "BEGIN"), "only the value requested by SELECT should remain")
+	assert.NotContains(t, observed.Stdout, "COMMIT")
+}

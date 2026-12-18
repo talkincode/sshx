@@ -88,10 +88,8 @@ func isForkBomb(cmd string) bool {
 	return strings.Contains(b.String(), ":(){:|:&};:")
 }
 
-// CommandUsesSudo reports whether sshx can safely treat the command as a sudo
-// command for password auto-fill. Only a leading sudo command is supported,
-// because that is the only form sudoStdinCommand can rewrite without guessing at
-// shell syntax.
+// CommandUsesSudo reports a leading sudo command. This is separate from the
+// decision to auto-fill: e.g. sudo -n still requests elevation but not a password.
 func CommandUsesSudo(command string) bool {
 	_, ok := leadingSudoRemainder(command)
 	return ok
@@ -125,7 +123,7 @@ func isCommandWhitespace(ch byte) bool {
 
 // NonLeadingSudoHint reports a `sudo` invocation in command position that sshx
 // cannot feed a password to, because auto-fill only rewrites a leading `sudo`
-// token (see sudoStdinCommand). `cd /data/app && sudo docker compose up -d`
+// token. `cd /data/app && sudo docker compose up -d`
 // therefore runs verbatim and sudo prompts for a password it can never read
 // over a non-interactive session.
 //

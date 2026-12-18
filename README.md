@@ -281,18 +281,24 @@ By default:
 ```bash
 sshx run --target=web --stdin-file=./query.txt --json -- 'cat'
 sshx run --target=web --script-file=./check.sh --script-arg='/srv/my app' --json
+sshx run --target=web --sudo --json -- 'id -u'
 ```
 
 A pipe or file redirection supplies command stdin. `--stdin-file=-` selects
 local stdin explicitly. Input is read through EOF before connecting and is
 bounded by `--max-payload-bytes`. For scripts, pass one `--script-arg` per
-positional argument. `--sudo` applies to the whole script, with a keyring lookup
-only when sudo requests a password. Start a command with `sudo` for command
-mode. Results may report `action.sudo_autofill_skipped` for nested sudo.
+positional argument. `--sudo` elevates the selected interpreter or wraps the
+whole command in a privileged shell. If the command already starts with `sudo`,
+its explicit options and outer shell operators are preserved. sshx reads the
+keyring only on an authentication prompt. Results may report
+`action.sudo_autofill_skipped` for nested sudo without `--sudo`.
 
 Use `sshx sql --json --rows` for PostgreSQL SELECT results with
 `row_set.columns` and `row_set.rows`. Cells retain PostgreSQL text and SQL NULL
 appears as JSON `null`. Duplicate column names and column order are preserved.
+For changes, `estimated_rows` is omitted when EXPLAIN cannot supply a usable
+estimate. Use `--backup-dir` for a location with enough space on the target;
+a failed or unconfirmed backup is not a restore point.
 
 ### Exit codes
 
@@ -320,10 +326,10 @@ replacement.
 
 ### `--json` structured output
 
-Add `--json` to get a single JSON object on stdout (diagnostics still go to
-stderr, so stdout stays pure). Human notices such as deprecation warnings and
-narration never touch stdout, and `--quiet` suppresses them on stderr, so a
-caller that merges the streams (`2>&1`) still reads one parseable document:
+Add `--json` to get a single JSON object on stdout for single-target execution.
+Fan-out `run` emits JSONL. Parse stdout separately from human diagnostics on
+stderr; `--quiet` suppresses notices such as progress, sudo hints and audit write
+warnings. Check `audit_status` independently of the execution outcome:
 
 ```bash
 sshx -h=prod-web --json "systemctl is-active nginx"
@@ -381,6 +387,10 @@ the SSH user to use Docker. Add `--sudo` to use the existing privileged executio
 Images are sent as a stream, with optional `--compression=gzip`. A target
 that already has the image skips the transfer. Use a version-specific tag
 because a tag pointing to a different image causes the operation to stop.
+Image indexes, including those wrapping Buildx attestations, are not transferred.
+If the attestations are not needed for this transfer, rebuild one platform with
+`docker buildx build --platform=linux/amd64 --load --provenance=false --sbom=false -t myapp:git-a1b2c3d .`
+(use `linux/arm64` for an ARM64 target). Do not disable required attestations.
 
 Deploy uses the existing remote Compose project. The selected service must
 resolve to the supplied image. If the service uses a variable such as
@@ -391,14 +401,19 @@ image ID of each container. `healthy` means all selected containers passed
 their healthchecks. `running` means all are running and at least one has no healthcheck.
 
 Use `--dry-run --json` to preview the operation without invoking Docker.
-To bind a reviewed plan, pass `--image-id=sha256:…` with the image config ID
-returned in `docker.outcome.image_id` with `--expect-plan`. The plan binds
-the remote Compose path and service. It does not pin the remote file contents.
+For a reviewed plan, set `--image-id` to the intended config digest and pass
+the reviewed hash as `--expect-plan`. Push/deploy can also pin the exact local
+single-image manifest digest when sshx can prove its config mapping. The
+canonical `docker.outcome.image_id` is always the config digest. The plan binds
+the supplied pin, remote Compose path and service, not the remote file contents.
 Serialize publishers for the same destination tag and deployments to the same Compose project.
 
 After a lost reply or before retrying, start a fresh read-only verification.
 Set `EXPECTED_IMAGE_ID` to the intended image config ID (`sha256:` plus 64 lowercase hex digits)
-from the build or deployment record. Only the remote host needs Docker and Compose for this command.
+from the build or deployment record. Only the remote host needs Docker and
+Compose for this command. Containerd-backed images need Docker Engine API 1.48
+or later for descriptor inspection; the target also needs `tar` when proving
+a manifest's config digest.
 
 ```bash
 sshx docker verify -h=prod-web myapp:git-a1b2c3d --image-id="$EXPECTED_IMAGE_ID" \
@@ -939,7 +954,9 @@ sshx --password-delete=root
 
 ### Using Stored Passwords
 
-Once a password is saved, commands that start with `sudo` will automatically retrieve the password from system keyring:
+When a command starts with `sudo`, sshx reads the saved password only if sudo
+prompts. Explicit `sudo -n` / `sudo --non-interactive` skips the auto-fill wrapper
+and credential lookup:
 
 ```bash
 # 1. First save sudo password
@@ -1168,8 +1185,10 @@ Click "More info" and then "Run anyway" if Windows Defender SmartScreen shows a 
 sudo chmod +x /usr/local/bin/sshx
 ```
 
-RouterOS command output applies best-effort secret redaction. Downloaded
-files retain their original bytes. Set `--host-type=routeros` for device-aware
+RouterOS command display redacts recognizable secrets, including folded token
+arguments and container environment values. `--raw` skips parsing, not
+redaction. Downloaded files retain their original bytes. Set
+`--host-type=routeros` for device-aware
 host diagnostics. JSON host diagnostics report the probe outcome and
 `audit_status` separately. Set `SSHX_AUDIT_OUTPUT` to a writable directory in
 a restricted workspace.
@@ -1177,7 +1196,9 @@ a restricted workspace.
 When a server lacks atomic replacement, an upload can opt in with
 `--allow-non-atomic`. sshx verifies the staged content, keeps the previous
 file under the returned `backup_path`, then publishes the new file. The
-destination can be briefly absent. Slow uploads report progress on stderr.
+destination can be briefly absent. Slow uploads and server-to-server relays
+report progress on stderr; `--quiet` suppresses these notices. See
+[SFTP Workflows](docs/sftp.md) for directory creation and copy deadlines.
 
 ## Development
 

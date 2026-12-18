@@ -69,6 +69,12 @@ func absentImage(reference string) expectedCall {
 	return expectedCall{command: quote(reference), result: sshclient.ExecResult{ExitCode: 1, Stderr: "Error response from daemon: No such image: " + reference, Started: true, ExitObserved: true}}
 }
 
+const classicStoreStatus = `{"driver":"overlay2","status":[["Backing Filesystem","extfs"]]}`
+
+func classicStoreCall() expectedCall { return succeeds("docker info", classicStoreStatus) }
+
+func classicInspect(id string) string { return `{"id":"` + id + `","descriptor":null}` }
+
 func TestValidateReferenceAndOptions(t *testing.T) {
 	for _, ref := range []string{"test:v1", "my_team/app:2026-12-04.1", "registry.example.com:5000/app:git-abcd", "[2001:db8::1]:5000/app:V1"} {
 		require.NoError(t, ValidateReference(ref), ref)
@@ -96,7 +102,8 @@ func TestExecuteSkipsExactTagAndRefusesConflict(t *testing.T) {
 			image := fixtureImage()
 			remote := &scriptedRemote{t: t, calls: []expectedCall{
 				succeeds("docker version", "linux/amd64"),
-				succeeds(quote(image.Reference), `"`+fixtureSource+`" "`+tc.existing+`"`),
+				succeeds(quote(image.Reference), classicInspect(tc.existing)),
+				classicStoreCall(),
 			}}
 			out, err := Execute(t.Context(), remote, image, Options{})
 			require.Equal(t, tc.kind, execution.Classify(err))
@@ -108,14 +115,21 @@ func TestExecuteSkipsExactTagAndRefusesConflict(t *testing.T) {
 	}
 }
 
-func TestPrepareUsesConfigIdentityAndRejectsImageIndex(t *testing.T) {
-	installTestDocker(t, `printf '%s\n' '"linux" "amd64" "" "application/vnd.docker.distribution.manifest.v2+json" "`+fixtureSource+`" "`+fixtureID+`"'`)
-	image, err := Prepare(t.Context(), fixtureImage().Reference)
-	require.NoError(t, err)
-	require.Equal(t, fixtureImage(), image)
-	installTestDocker(t, `printf '%s\n' '"linux" "amd64" "" "application/vnd.oci.image.index.v1+json" "`+fixtureSource+`"'`)
-	_, err = Prepare(t.Context(), fixtureImage().Reference)
-	require.Equal(t, execution.ErrorKindPrecondition, execution.Classify(err))
+func TestExecuteDoesNotTrustMatchingConfigAnnotationOnRemoteTag(t *testing.T) {
+	image := fixtureImage()
+	manifest, descriptor := makeTestManifest(ociManifest, oldID)
+	d := &imageDescriptor{blobDescriptor: descriptor, Annotations: map[string]string{"config.digest": fixtureID}}
+	remote := &scriptedRemote{t: t, calls: []expectedCall{
+		succeeds("docker version", "linux/amd64"),
+		succeeds(quote(image.Reference), testInspectJSON(t, d.Digest, d)),
+		succeeds("docker image save "+quote(d.Digest)+" | tar -xOf - "+quote(d.blobPath()), manifest),
+	}}
+	out, err := Execute(t.Context(), remote, image, Options{})
+	require.Equal(t, execution.ErrorKindProtocol, execution.Classify(err))
+	require.ErrorContains(t, err, "config.digest does not match")
+	require.False(t, out.ImageVerified)
+	require.False(t, out.Attempted)
+	require.Empty(t, remote.calls)
 }
 
 func TestComposeVerifiesSelectedServiceImageAndHealth(t *testing.T) {
@@ -126,15 +140,16 @@ func TestComposeVerifiesSelectedServiceImageAndHealth(t *testing.T) {
 		succeeds("config --format json 'web'", config),
 		succeeds("up --help", " --no-build --no-deps --pull --wait --wait-timeout"),
 		succeeds("ps --all --quiet 'web'", containerID),
-		succeeds("docker container inspect", containerID+" "+oldID+" running none service"),
-		succeeds(quote(oldID), `"`+oldID+`"`),
-		succeeds(quote(image.Reference), `"`+fixtureID+`"`),
+		succeeds("docker container inspect", containerID+" "+oldID+" running none service - - -"),
+		succeeds(quote(oldID), classicInspect(oldID)),
+		classicStoreCall(),
+		succeeds(quote(image.Reference), classicInspect(fixtureID)),
 		succeeds("config --format json 'web'", config),
-		succeeds(quote(image.Reference), `"`+fixtureID+`"`),
+		succeeds(quote(image.Reference), classicInspect(fixtureID)),
 		succeeds("up -d --no-deps --no-build --pull never --wait --wait-timeout 60 'web'", ""),
 		succeeds("ps --all --quiet 'web'", containerID),
-		succeeds("docker container inspect", containerID+" "+fixtureSource+" running healthy service"),
-		succeeds(quote(fixtureSource), `"`+fixtureSource+`" "`+fixtureID+`"`),
+		succeeds("docker container inspect", containerID+" "+fixtureID+" running healthy service - - -"),
+		succeeds(quote(fixtureID), classicInspect(fixtureID)),
 	}}
 	out, err := Execute(t.Context(), remote, image, Options{ComposeFile: "/srv/app/compose.yml", Service: "web"})
 	require.NoError(t, err)
@@ -147,7 +162,7 @@ func TestComposeVerifiesSelectedServiceImageAndHealth(t *testing.T) {
 }
 
 func TestExecuteStreamsImmutableImageAndTagsVerifiedContent(t *testing.T) {
-	installTestDocker(t, `printf 'mock archive'`)
+	installTestDocker(t, `test "$*" = `+quote("image save "+fixtureSource)+` || exit 17`+"\n"+`printf 'mock archive'`)
 	image := fixtureImage()
 	var progress int64
 	remote := &scriptedRemote{t: t, calls: []expectedCall{
@@ -156,9 +171,10 @@ func TestExecuteStreamsImmutableImageAndTagsVerifiedContent(t *testing.T) {
 		absentImage(fixtureSource),
 		absentImage(fixtureID),
 		absentImage(fixtureSource),
-		succeeds(quote(fixtureID), `"`+fixtureID+`"`),
+		succeeds(quote(fixtureID), classicInspect(fixtureID)),
+		classicStoreCall(),
 		succeeds("docker image tag "+quote(fixtureID)+" "+quote(image.Reference), "tagged"),
-		succeeds(quote(image.Reference), `"`+fixtureID+`"`),
+		succeeds(quote(image.Reference), classicInspect(fixtureID)),
 	}}
 	remote.stream = func(stdin io.ReadCloser) (sshclient.ExecResult, error) {
 		decoded, err := gzip.NewReader(stdin)
@@ -178,6 +194,50 @@ func TestExecuteStreamsImmutableImageAndTagsVerifiedContent(t *testing.T) {
 	require.Greater(t, out.BytesSent, int64(0))
 	require.Equal(t, out.BytesSent, progress)
 	require.Empty(t, remote.calls)
+}
+
+func TestExecuteVerifiesReassignedManifestAfterLoad(t *testing.T) {
+	for _, configID := range []string{fixtureID, oldID} {
+		t.Run(configID, func(t *testing.T) {
+			image := fixtureImage()
+			image.SourceID = fixtureID // classic source; remote containerd uses a manifest ID
+			installTestDocker(t, `test "$*" = `+quote("image save "+fixtureID)+` || exit 17`+"\n"+`printf 'mock archive'`)
+			manifest, descriptor := makeTestManifest(dockerManifest, configID)
+			inspect := testInspectJSON(t, descriptor.Digest, &imageDescriptor{blobDescriptor: descriptor})
+			remote := &scriptedRemote{t: t, calls: []expectedCall{
+				succeeds("docker version", "linux/amd64"),
+				absentImage(image.Reference),
+				absentImage(fixtureID),
+				absentImage(fixtureID),
+				succeeds(quote(descriptor.Digest), inspect),
+				succeeds("docker image save "+quote(descriptor.Digest)+" | tar -xOf - "+quote(descriptor.blobPath()), manifest),
+			}}
+			if configID == fixtureID {
+				remote.calls = append(remote.calls,
+					succeeds("docker image tag "+quote(descriptor.Digest)+" "+quote(image.Reference), "tagged"),
+					succeeds(quote(image.Reference), inspect),
+				)
+			}
+			remote.stream = func(stdin io.ReadCloser) (sshclient.ExecResult, error) {
+				data, err := io.ReadAll(stdin)
+				require.NoError(t, err)
+				require.Equal(t, "mock archive", string(data))
+				return sshclient.ExecResult{Started: true, ExitObserved: true, Stdout: "Loaded image ID: " + descriptor.Digest + "\n"}, nil
+			}
+			out, err := Execute(t.Context(), remote, image, Options{})
+			require.Equal(t, fixtureID, out.ImageID)
+			if configID == fixtureID {
+				require.NoError(t, err)
+				require.True(t, out.TagPublished)
+				require.True(t, out.ImageVerified)
+			} else {
+				require.Equal(t, "verification_failed", execution.Classify(err))
+				require.False(t, out.ImageVerified)
+				require.False(t, out.TagPublished)
+			}
+			require.Empty(t, remote.calls)
+		})
+	}
 }
 
 func TestInterruptStopsBeforeTagOrCompose(t *testing.T) {

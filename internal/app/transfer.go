@@ -99,6 +99,9 @@ func connectTransferEndpoint(base *sshclient.Config, host, role string) (*sshcli
 		copyConfig.Context = base.Context
 		endpoint = &copyConfig
 	}
+	if role == "source" && !base.Quiet {
+		endpoint.TransferProgress = transferProgress(noticeWriter(base), time.Now)
+	}
 
 	if !isIPAddress(endpoint.Host) {
 		if resolveErr := resolveHostFromSettings(endpoint); resolveErr != nil {

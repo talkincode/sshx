@@ -249,6 +249,7 @@ func TestAuditEffectFlagsByModeAndAction(t *testing.T) {
 	tests := []struct {
 		name                    string
 		config                  sshclient.Config
+		wantUsesSudo            bool
 		wantReadSecret          bool
 		wantWriteLocalState     bool
 		wantMutateRemote        bool
@@ -262,9 +263,23 @@ func TestAuditEffectFlagsByModeAndAction(t *testing.T) {
 				SudoKey:           "prod",
 				AcceptUnknownHost: true,
 			},
+			wantUsesSudo:            true,
 			wantReadSecret:          true,
 			wantMutateRemote:        true,
 			wantMayMutateKnownHosts: true,
+		},
+		{
+			name:             "noninteractive sudo is privileged without reading a sudo secret",
+			config:           sshclient.Config{Mode: "ssh", Command: "sudo -n id", SudoKey: "fixture"},
+			wantUsesSudo:     true,
+			wantMutateRemote: true,
+		},
+		{
+			name:             "noninteractive sudo can still require an SSH login secret",
+			config:           sshclient.Config{Mode: "ssh", Command: "sudo -n id", SudoKey: "fixture", SSHPasswordKey: "fixture-login"},
+			wantUsesSudo:     true,
+			wantReadSecret:   true,
+			wantMutateRemote: true,
 		},
 		{
 			name:                "password set writes only local state",
@@ -318,6 +333,9 @@ func TestAuditEffectFlagsByModeAndAction(t *testing.T) {
 			}
 			recorder := &auditRecorder{started: time.Now()}
 			recorder.refresh(&tt.config)
+			if recorder.event.UsesSudo != tt.wantUsesSudo {
+				t.Errorf("UsesSudo = %v, want %v", recorder.event.UsesSudo, tt.wantUsesSudo)
+			}
 			if recorder.event.MayMutateKnownHosts != tt.wantMayMutateKnownHosts {
 				t.Errorf("MayMutateKnownHosts = %v, want %v", recorder.event.MayMutateKnownHosts, tt.wantMayMutateKnownHosts)
 			}

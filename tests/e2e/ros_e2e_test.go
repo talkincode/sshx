@@ -253,6 +253,7 @@ func TestROSE2E_LiveSSHExecution(t *testing.T) {
 // TestROSE2E_LiveWorkflows verifies SFTP file operations, backup, export, and script workflows
 // against the mock server's real SFTP filesystem backend.
 func TestROSE2E_LiveWorkflows(t *testing.T) {
+	const exportFixture = "# RouterOS export script\n/ip address add address=192.168.88.1/24\n/container envs\nadd key=UNLABELED value=fixture-file-byte-canary\n"
 	var executedCommands []string
 	var serverRoot string
 
@@ -274,7 +275,7 @@ func TestROSE2E_LiveWorkflows(t *testing.T) {
 					if strings.HasPrefix(part, "file=") {
 						name := strings.TrimPrefix(part, "file=")
 						exportFile := filepath.Join(serverRoot, name)
-						_ = os.WriteFile(exportFile, []byte("# RouterOS export script\n/ip address add address=192.168.88.1/24\n"), 0o600) //nolint:errcheck // fixture export file
+						_ = os.WriteFile(exportFile, []byte(exportFixture), 0o600) //nolint:errcheck // fixture export file
 						break
 					}
 				}
@@ -343,7 +344,8 @@ func TestROSE2E_LiveWorkflows(t *testing.T) {
 	require.Equal(t, 0, resExport.exitCode, "export stderr=%s", resExport.stderr)
 	exportBytes, err := os.ReadFile(filepath.Clean(localExport)) // #nosec G304 -- test file verification
 	require.NoError(t, err)
-	assert.Contains(t, string(exportBytes), "/ip address add")
+	assert.Equal(t, exportFixture, string(exportBytes))
+	assert.NotContains(t, resExport.stdout+resExport.stderr, "fixture-file-byte-canary")
 
 	// 5. script put with --source
 	localScript := filepath.Join(home, "my_script.rsc")

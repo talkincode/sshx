@@ -1,7 +1,9 @@
 package e2e
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"io"
 	"testing"
 
@@ -11,8 +13,9 @@ import (
 
 func TestROSE2E_VerifyReadAndAuditBoundaries(t *testing.T) {
 	const (
-		before = "baseline metadata text"
-		after  = "desired metadata text"
+		before  = "metadata --oauth-token-cache fixture-verify-before"
+		after   = "metadata --oauth-token-cache fixture-verify-after"
+		display = `{"comment":"metadata --oauth-token-cache <redacted>"}`
 	)
 	commands := make(chan string, 1)
 	signer := newHostSigner(t)
@@ -46,16 +49,30 @@ func TestROSE2E_VerifyReadAndAuditBoundaries(t *testing.T) {
 	require.NoError(t, json.Unmarshal(document["execution_id"], &response.ExecutionID))
 	require.Equal(t, "new", response.State)
 	require.Equal(t, "*2", response.ID)
-	require.JSONEq(t, `{"comment":"`+after+`"}`, string(document["observed_properties"]))
+	require.JSONEq(t, display, string(document["before_properties"]))
+	require.JSONEq(t, display, string(document["expected_properties"]))
+	require.JSONEq(t, display, string(document["observed_properties"]))
+	require.NotContains(t, result.stdout+result.stderr, "fixture-verify-")
 	require.JSONEq(t, `"unchanged"`, string(document["change_state"]))
 	require.JSONEq(t, `"read"`, string(document["risk"]))
+	var evidence []struct{ Observed, Expected string }
+	require.NoError(t, json.Unmarshal(document["postconditions"], &evidence))
+	require.Len(t, evidence, 1)
+	require.Equal(t, fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(after))), evidence[0].Observed)
+	require.Equal(t, evidence[0].Observed, evidence[0].Expected)
 
 	audit := runSSHX(t, home, []string{"audit", "query", "--json"}, nil)
 	require.Zero(t, audit.exitCode, audit.stderr)
 	require.Contains(t, audit.stdout, response.ExecutionID)
 	require.Contains(t, audit.stdout, "ros_property_sha256")
-	require.NotContains(t, audit.stdout, before)
-	require.NotContains(t, audit.stdout, after)
+	require.NotContains(t, audit.stdout, "fixture-verify-")
+
+	mismatchArgs := append(append([]string{}, args[:len(args)-1]...), `--after={"comment":"metadata --oauth-token-cache fixture-verify-unmatched"}`)
+	mismatch := runSSHX(t, home, mismatchArgs, env)
+	require.Equal(t, 255, mismatch.exitCode, mismatch.stdout)
+	require.Contains(t, mismatch.stdout, `"object_state":"diverged"`)
+	require.NotContains(t, mismatch.stdout+mismatch.stderr, "fixture-verify-")
+	<-commands
 
 	connections := server.connections.Load()
 	for _, invalid := range []string{"--allow-write", "--name=duplicate"} {

@@ -228,10 +228,8 @@ func HandleDocker(config *sshclient.Config, audit *auditRecorder) (err error) {
 			return finish(sshclient.AuthMethodUnknown, "inspect_local_image", prepareErr)
 		}
 		op.Platform = localImage.Platform
-		if image.ID != "" && localImage.ID != image.ID {
-			return finish(sshclient.AuthMethodUnknown, "inspect_local_image", &execution.BoundaryError{
-				Kind: execution.ErrorKindPrecondition, Message: fmt.Sprintf("local %s resolves to %s, want %s", image.Reference, localImage.ID, image.ID),
-			})
+		if pinErr := localImage.CheckPin(config.DockerImageID); pinErr != nil {
+			return finish(sshclient.AuthMethodUnknown, "inspect_local_image", pinErr)
 		}
 		image = localImage
 	}

@@ -21,9 +21,10 @@ func (c sudoFixtureChannel) Read(p []byte) (int, error) { return c.input.Read(p)
 // execute actual shells without this compatibility adapter.
 func unwrapSudoFixture(ch ssh.Channel, command string) (ssh.Channel, string) {
 	prompt := regexp.MustCompile(`SSHX_SUDO_PROMPT_[a-f0-9]+`).FindString(command)
+	handoff := regexp.MustCompile(`SSHX_SUDO_HANDOFF_[a-f0-9]+`).FindString(command)
 	ready := regexp.MustCompile(`SSHX_SUDO_READY_[a-f0-9]+`).FindString(command)
 	_, suffix, ok := strings.Cut(command, `' sh `)
-	if prompt == "" || ready == "" || !ok {
+	if prompt == "" || handoff == "" || ready == "" || !ok {
 		return ch, command
 	}
 	writeAll(ch.Stderr(), prompt)
@@ -31,6 +32,11 @@ func unwrapSudoFixture(ch ssh.Channel, command string) (ssh.Channel, string) {
 	password, err := reader.ReadString('\n')
 	if err != nil {
 		return ch, "fixture-auth-failed"
+	}
+	writeAll(ch.Stderr(), handoff)
+	line, err := reader.ReadString('\n')
+	if err != nil || line != handoff+"\n" {
+		return ch, "fixture-handoff-failed"
 	}
 	writeAll(ch.Stderr(), ready)
 	return sudoFixtureChannel{ch, io.MultiReader(strings.NewReader(password), reader)}, "sudo -S -p '' " + suffix

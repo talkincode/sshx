@@ -267,6 +267,62 @@ func TestSQLSQLiteNarrowBackupAndFullTableBackupOptIn(t *testing.T) {
 	assert.Contains(t, string(fullBackup), "secret-row-two")
 }
 
+func TestSQLSQLiteBackupDirectoryFailureIsActionableAndDoesNotMutate(t *testing.T) {
+	if _, err := exec.LookPath("sqlite3"); err != nil {
+		t.Skip("requires the real sqlite3 client")
+	}
+	server := startSSHServer(t, serverOptions{})
+	dbPath := filepath.Join(server.root, "app.db")
+	setup := exec.Command("sqlite3", dbPath, "CREATE TABLE users(id INTEGER PRIMARY KEY, name TEXT); INSERT INTO users VALUES (1, 'keep'), (2, 'also-keep');") // #nosec G204 -- isolated fixture
+	require.NoError(t, setup.Run())
+	obstructed := filepath.Join(server.root, "not-a-directory")
+	require.NoError(t, os.WriteFile(obstructed, []byte("keep-file"), 0o600))
+	backupDir := filepath.Join(server.root, "private-backups")
+	home := t.TempDir()
+	base := []string{
+		"sql", "-h=" + server.host, "-p=" + server.port, "-u=operator",
+		"--no-key", "--accept-unknown-host", "--engine=sqlite", "--db-file=" + dbPath, "--json",
+	}
+	env := map[string]string{"SSH_PASSWORD": operatorPassword}
+	statement := "UPDATE users SET name='changed' WHERE id IN (1,3)"
+	failed := runSSHX(t, home, append(append([]string{}, base...), "--backup-dir="+obstructed, statement), env)
+	require.NotZero(t, failed.exitCode, failed.stdout+failed.stderr)
+	var result sqlResult
+	require.NoError(t, json.Unmarshal([]byte(failed.stdout), &result))
+	assert.Equal(t, "remote_exit", result.ErrorKind)
+	assert.Equal(t, "failed", result.Evidence.BackupStatus)
+	assert.Contains(t, result.Error, "owner-only backup directory")
+	assert.Contains(t, result.Error, "free space")
+	assert.Contains(t, result.Error, "--backup-dir=<absolute-path>")
+	require.NotNil(t, result.Backup)
+	assert.Equal(t, obstructed, filepath.Dir(result.Backup.Path))
+	assert.Empty(t, result.Backup.RestoreHint)
+	assert.Empty(t, result.Stdout)
+	require.NoFileExists(t, result.Backup.Path)
+	kept, err := os.ReadFile(obstructed) // #nosec G304 -- fixture path is under the isolated SSH root
+	require.NoError(t, err)
+	assert.Equal(t, "keep-file", string(kept))
+	read := runSSHX(t, home, append(append([]string{}, base...), "SELECT name FROM users WHERE id=1"), env)
+	require.Zero(t, read.exitCode, read.stdout+read.stderr)
+	var state sqlResult
+	require.NoError(t, json.Unmarshal([]byte(read.stdout), &state))
+	assert.Equal(t, "keep\n", state.Stdout)
+
+	recovered := runSSHX(t, home, append(append([]string{}, base...), "--backup-dir="+backupDir, statement), env)
+	require.Zero(t, recovered.exitCode, recovered.stdout+recovered.stderr)
+	var after sqlResult
+	require.NoError(t, json.Unmarshal([]byte(recovered.stdout), &after))
+	assert.Equal(t, "ready", after.Evidence.BackupStatus)
+	require.NotNil(t, after.Backup)
+	assert.Equal(t, "rows", after.Backup.Kind, "literal integer PK IN stays a reproducible row preimage")
+	assert.Equal(t, backupDir, filepath.Dir(after.Backup.Path))
+	assert.NotEmpty(t, after.Backup.RestoreHint)
+	data, err := os.ReadFile(after.Backup.Path) // #nosec G304 -- fixture backup is under the isolated SSH root
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "keep")
+	assert.NotContains(t, string(data), "also-keep")
+}
+
 func TestSQLSQLiteAuditCapturesAuthenticatedPeer(t *testing.T) {
 	if _, err := exec.LookPath("sqlite3"); err != nil {
 		t.Skip("requires the real sqlite3 client")

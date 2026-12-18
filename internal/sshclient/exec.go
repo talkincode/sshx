@@ -33,7 +33,13 @@ func (c *SSHClient) runConfiguredCommand(capture, pty bool, input io.Reader) (Ex
 		}
 	}
 	command := c.config.Command
-	if (c.config.SudoPassword != "" || c.config.SudoPasswordSource != nil) && CommandUsesSudo(command) {
+	if c.config.RunUseSudo && !CommandUsesSudo(command) {
+		// Use one privileged shell for the complete original command, including
+		// any pipelines, redirections and compound commands. Validation above
+		// still examines the original command, not the generated wrapper.
+		return c.executeSudo("sudo sh -c "+quoteShellArgument(command), input, capture)
+	}
+	if (c.config.RunUseSudo || c.config.SudoPassword != "" || c.config.SudoPasswordSource != nil) && CommandAllowsSudoAutofill(command) {
 		return c.executeSudo(command, input, capture)
 	}
 	return c.execute(command, input, capture, pty)
@@ -148,12 +154,15 @@ func (c *SSHClient) executeSession(command string, stdin io.Reader, capture, pty
 		session.Stdout, session.Stderr = os.Stdout, os.Stderr
 	}
 	var control, outputControl *sudoControlWriter
+	var redactStdout, redactStderr *sudoOutputRedactor
 	if auth != nil {
-		control = &sudoControlWriter{dst: session.Stderr, auth: auth}
+		redactStdout = &sudoOutputRedactor{dst: session.Stdout, auth: auth}
+		redactStderr = &sudoOutputRedactor{dst: session.Stderr, auth: auth}
+		control = &sudoControlWriter{dst: redactStderr, auth: auth}
 		session.Stderr = control
 		// A shell redirection may put framing on stdout. Remove it from
 		// the transcript without authorizing credential delivery there.
-		outputControl = &sudoControlWriter{dst: session.Stdout, auth: auth, passive: true}
+		outputControl = &sudoControlWriter{dst: redactStdout, auth: auth, passive: true}
 		session.Stdout = outputControl
 	}
 	ctx := c.transportContext()
@@ -203,21 +212,20 @@ func (c *SSHClient) executeSession(command string, stdin io.Reader, capture, pty
 		finishAuth()
 	}
 	var sudoErr error
-	if outputControl != nil {
-		if flushErr := outputControl.flush(); err == nil {
-			err = flushErr
-		}
-	}
-	if control != nil {
-		if flushErr := control.flush(); err == nil {
-			err = flushErr
+	var privilegedChildReady bool
+	if auth != nil {
+		for _, flush := range []func() error{outputControl.flush, control.flush, redactStdout.flush, redactStderr.flush} {
+			if flushErr := flush(); err == nil {
+				err = flushErr
+			}
 		}
 		ready, authErr := auth.result()
+		privilegedChildReady = ready
 		if authErr != nil {
 			sudoErr = boundaryError("auth", "sudo handshake", authErr)
 			err = sudoErr
-		} else if err == nil && !ready {
-			err = boundaryError("auth", "sudo handshake", fmt.Errorf("sudo child readiness was not acknowledged"))
+		} else if result.ExitObserved && !ready {
+			err = boundaryError("auth", "sudo handshake", fmt.Errorf("sudo session exited before child readiness (status %d): %s", result.ExitCode, auth.pendingDetail()))
 		}
 	}
 	if capture {
@@ -232,6 +240,9 @@ func (c *SSHClient) executeSession(command string, stdin io.Reader, capture, pty
 		}
 		if errors.Is(context.Cause(ctx), ErrCommandTimeout) {
 			cause = errors.Join(ErrCommandTimeout, cause)
+		}
+		if auth != nil && !privilegedChildReady && errors.Is(cause, context.DeadlineExceeded) {
+			cause = fmt.Errorf("%s: %w", auth.pendingDetail(), cause)
 		}
 		return result, boundaryError("remote_io", "execute command", cause)
 	}
@@ -265,7 +276,7 @@ func (c *SSHClient) captureLimit() int {
 
 // ExecuteCommandWithOutput is the legacy combined-output adapter.
 func (c *SSHClient) ExecuteCommandWithOutput() (string, error) {
-	useSudo := c.config.SudoPassword != "" && CommandUsesSudo(c.config.Command)
+	useSudo := (c.config.SudoPassword != "" || c.config.SudoPasswordSource != nil) && CommandAllowsSudoAutofill(c.config.Command)
 	result, err := c.runConfiguredCommand(true, !useSudo, nil)
 	if err != nil {
 		return "", err

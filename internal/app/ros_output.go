@@ -2,27 +2,24 @@ package app
 
 import (
 	"encoding/json"
-	"regexp"
+	"slices"
 	"strings"
-)
 
-var (
-	// The console can fold a container argument across several display lines.
-	// Treat an indented hexadecimal continuation as part of the same token.
-	foldedReverseToken = regexp.MustCompile(`(?i)(--[ \t]*(?:\r?\n[ \t]+)?reverse-[ \t]*(?:\r?\n[ \t]+)?token(?:=|[ \t]+|\r?\n[ \t]+))(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[a-f0-9]+(?:\r?\n[ \t]+[a-f0-9]+\b)+|[^\s'"&;]+)`)
-	rosSecretKey       = regexp.MustCompile(`(?i)(?:password|passwd|pwd|token|secret|api[_-]?key|access[_-]?key|private[_-]?key|preshared[_-]?key|authorization)$`)
-	rosColonSecret     = regexp.MustCompile(`(?im)^([ \t]*[a-z0-9_-]*(?:password|passwd|pwd|token|secret|api[_-]?key|access[_-]?key|private[_-]?key|preshared[_-]?key|authorization):[ \t]*)[^\r\n]+`)
-	rosKeyAssignment   = regexp.MustCompile(`(?i)\b((?:private|preshared)[_-]?key=)(?:"(?:\\.|[^"\\])*"|[^\s;]+)`)
+	"github.com/talkincode/sshx/internal/ros"
 )
 
 func redactROSOutput(value string) string {
+	return redactROSDisplay(value, false)
+}
+
+func redactROSDisplay(value string, envValues bool) string {
 	trimmed := strings.TrimSpace(value)
 	if strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[") {
 		var data any
 		decoder := json.NewDecoder(strings.NewReader(trimmed))
 		decoder.UseNumber()
 		if json.Valid([]byte(trimmed)) && decoder.Decode(&data) == nil {
-			scrubbed, changed := redactROSValue(data)
+			scrubbed, changed := redactROSValue(data, envValues)
 			if !changed {
 				return value
 			}
@@ -31,42 +28,76 @@ func redactROSOutput(value string) string {
 			}
 		}
 	}
-	return redactROSText(value)
+	return ros.RedactOutputText(value, envValues)
 }
 
-func redactROSText(value string) string {
-	joined := auditContinuationRE.ReplaceAllString(value, "")
-	safe := foldedReverseToken.ReplaceAllString(joined, "--reverse-token <redacted>")
-	safe = rosColonSecret.ReplaceAllString(safe, "${1}<redacted>")
-	safe = rosKeyAssignment.ReplaceAllString(safe, "${1}<redacted>")
-	safe = redactSensitiveText(safe)
-	if safe == joined {
-		return value
-	}
-	return safe
-}
-
-func redactROSValue(data any) (any, bool) {
+func redactROSValue(data any, envValues bool) (any, bool) {
 	changed := false
 	switch value := data.(type) {
 	case map[string]any:
 		for key, item := range value {
-			if rosSecretKey.MatchString(key) {
-				value[key] = "<redacted>"
-				changed = true
-			} else if safe, modified := redactROSValue(item); modified {
+			if ros.SensitiveOutputField(key, envValues) {
+				if item != ros.RedactedValue {
+					value[key], changed = ros.RedactedValue, true
+				}
+			} else if safe, modified := redactROSValue(item, envValues); modified {
 				value[key], changed = safe, true
 			}
 		}
 	case []any:
 		for i, item := range value {
-			if safe, modified := redactROSValue(item); modified {
+			if safe, modified := redactROSValue(item, envValues); modified {
 				value[i], changed = safe, true
 			}
 		}
 	case string:
-		safe := redactROSText(value)
+		safe := ros.RedactOutputText(value, envValues)
 		return safe, safe != value
 	}
 	return data, changed
+}
+
+func redactROSRequest(req *ros.ROSRequest, envValues bool) ros.ROSRequest {
+	view := *req
+	if req.Mapping.IsRaw() {
+		view.RawCommand = redactROSDisplay(req.RawCommand, envValues)
+		return view
+	}
+	view.Args = make(map[string]string, len(req.Args))
+	for key, value := range req.Args {
+		if ros.SensitiveOutputField(key, envValues) {
+			view.Args[key] = ros.RedactedValue
+		} else {
+			view.Args[key] = redactROSOutput(value)
+		}
+	}
+	view.Flags = slices.Clone(req.Flags)
+	for i, hide := 0, false; i < len(view.Flags); i++ {
+		flag := view.Flags[i]
+		if hide && !strings.HasPrefix(flag, "--") {
+			view.Flags[i], hide = ros.RedactedValue, false
+			continue
+		}
+		view.Flags[i] = redactROSOutput(flag)
+		hide = strings.HasPrefix(flag, "--") && !strings.ContainsAny(flag, " \t\r\n") && ros.SensitiveOutputField(flag, false)
+	}
+	return view
+}
+
+type rosDisplayError struct {
+	cause error
+	text  string
+}
+
+func (e rosDisplayError) Error() string { return e.text }
+func (e rosDisplayError) Unwrap() error { return e.cause }
+
+func redactROSError(err error, envValues bool) error {
+	if err != nil {
+		text := err.Error()
+		if safe := redactROSDisplay(text, envValues); safe != text {
+			return rosDisplayError{cause: err, text: safe}
+		}
+	}
+	return err
 }

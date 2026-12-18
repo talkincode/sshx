@@ -27,7 +27,11 @@ Exactly one of:
   reads the last 8MiB. Symlinks, directories, and binary files are refused.
 - `--journal=UNIT` — sshx-owned `journalctl` argv (`--no-pager`,
   `--output=short-iso`, `--unit`, optional `--since`/`--until`). The Agent
-  does not compose journalctl flags.
+  does not compose journalctl flags. `--since=20m` means 20 minutes ago;
+  compact seconds/minutes/hours/days are accepted.
+
+`--tail` or `--limit` alone returns the requested line window, even if it is
+shorter than requested. Add `--preset` or `--pattern` to filter that window.
 
 `--sudo` uses `sudo -S` with the host sudo keyring secret on stdin.
 

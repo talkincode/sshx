@@ -24,7 +24,7 @@ var containerIDPattern = regexp.MustCompile(`^[a-f0-9]{12,64}$`)
 var errInvalidComposeConfig = errors.New("remote Compose configuration is not valid JSON")
 var errNoComposeService = errors.New("remote Compose file has no service")
 
-const containerFormat = `{{.Id}} {{.Image}} {{.State.Status}} {{with index .State "Health"}}{{.Status}}{{else}}none{{end}} {{if eq (index .Config.Labels "com.docker.compose.oneoff") "True"}}oneoff{{else}}service{{end}}`
+const containerFormat = `{{.Id}} {{.Image}} {{.State.Status}} {{with index .State "Health"}}{{.Status}}{{else}}none{{end}} {{if eq (index .Config.Labels "com.docker.compose.oneoff") "True"}}oneoff{{else}}service{{end}} {{with index . "ImageManifestDescriptor"}}{{index . "digest"}} {{index . "mediaType"}} {{index . "size"}}{{else}}- - -{{end}}`
 
 func (o *operation) compose(arguments string) string {
 	return o.composeWithImage(arguments, o.opts.ImageVariable)
@@ -200,7 +200,7 @@ func (o *operation) serviceContainers() ([]Container, error) {
 	images := make(map[string]string)
 	for line := range strings.SplitSeq(strings.TrimSpace(res.Stdout), "\n") {
 		fields := strings.Fields(line)
-		if len(fields) != 5 || !containerIDPattern.MatchString(fields[0]) || !imageIDPattern.MatchString(fields[1]) {
+		if len(fields) != 8 || !containerIDPattern.MatchString(fields[0]) || !imageIDPattern.MatchString(fields[1]) {
 			return containers, fmt.Errorf("remote Docker returned invalid container state")
 		}
 		if !takeContainerID(pending, fields[0]) {
@@ -212,8 +212,22 @@ func (o *operation) serviceContainers() ([]Container, error) {
 		if fields[4] == "oneoff" {
 			continue
 		}
-		configID, found := images[fields[1]]
-		if !found {
+		var configID string
+		if fields[5] != "-" || fields[6] != "-" || fields[7] != "-" {
+			// The container's immutable .Image can name an index. Verify the
+			// exact platform manifest recorded by Docker, not today's default
+			// platform resolution of that index or of the mutable tag.
+			size, err := strconv.ParseInt(fields[7], 10, 64)
+			if err != nil {
+				return containers, dockerError(execution.ErrorKindProtocol, "remote Docker returned an invalid container image manifest descriptor")
+			}
+			configID, err = o.remoteManifestConfig(fields[1], blobDescriptor{Digest: fields[5], MediaType: fields[6], Size: size})
+			if err != nil {
+				return containers, err
+			}
+		} else if cached, found := images[fields[1]]; found {
+			configID = cached
+		} else {
 			var err error
 			_, configID, err = o.inspectImage(fields[1])
 			if err != nil {

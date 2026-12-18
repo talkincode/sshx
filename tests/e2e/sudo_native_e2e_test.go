@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -71,6 +72,11 @@ func TestNativeSudoInputBoundary(t *testing.T) {
 			} else {
 				require.Equal(t, 0, result.exitCode, "stdout=%s stderr=%s", result.stdout, result.stderr)
 				assert.Contains(t, result.stdout, "native-payload-ok")
+				result = runSSHXWithTestKeyring(t, home, []string{"run", "--address=" + server.host, "-p=" + server.port, "-u=operator", "--no-key", "-pk=fixture", "--sudo", "--timeout=5s", "--json", "--", "id -u"}, env)
+				require.Zero(t, result.exitCode, "stdout=%s stderr=%s", result.stdout, result.stderr)
+				var doc map[string]any
+				require.NoError(t, json.Unmarshal([]byte(result.stdout), &doc))
+				assert.Equal(t, "0\n", doc["stdout"])
 			}
 			assert.NotContains(t, result.stdout, secret)
 			assert.NotContains(t, result.stderr, secret)
