@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -48,10 +49,12 @@ type Outcome struct {
 }
 
 type operation struct {
-	remote  Remote
-	image   Image
-	opts    Options
-	outcome *Outcome
+	remote          Remote
+	image           Image
+	opts            Options
+	outcome         *Outcome
+	classicStore    bool
+	manifestConfigs map[blobDescriptor]string
 }
 
 // Execute imports an image into the Docker daemon selected by the remote CLI.
@@ -165,7 +168,7 @@ func (o *operation) checkTag() (bool, error) {
 	return true, nil
 }
 
-func (o *operation) inspectImage(reference string) (runtimeID string, configID string, resultErr error) {
+func (o *operation) inspectImage(reference string) (string, string, error) {
 	res, runErr := o.read("docker image inspect --format " + quote(imageFormat) + " " + quote(reference))
 	if runErr == nil && res.ExitCode != 0 && missingImage(res.Stderr) {
 		return "", "", nil
@@ -173,11 +176,62 @@ func (o *operation) inspectImage(reference string) (runtimeID string, configID s
 	if err := commandError(res, runErr, "inspect remote Docker image "+reference); err != nil {
 		return "", "", err
 	}
-	values, err := decodeImageFields(res.Stdout)
-	if err != nil {
-		return "", "", fmt.Errorf("decode remote Docker image identity: %w", err)
+	image, err := parseImageInspect([]byte(res.Stdout))
+	if err != nil || (imageIDPattern.MatchString(reference) && image.ID != reference) {
+		return "", "", dockerError(execution.ErrorKindProtocol, "remote Docker returned an invalid image identity for %s", reference)
 	}
-	return identities(values)
+	if image.Descriptor == nil {
+		if !o.classicStore {
+			status, statusErr := o.read("docker info --format " + quote(driverStatusFormat))
+			if commandErr := commandError(status, statusErr, "identify remote Docker image store"); commandErr != nil {
+				return "", "", commandErr
+			}
+			if storeErr := requireClassicStore([]byte(status.Stdout)); storeErr != nil {
+				return "", "", storeErr
+			}
+			o.classicStore = true
+		}
+		return image.ID, image.ID, nil
+	}
+	if image.Descriptor.isIndex() {
+		return "", "", dockerError(execution.ErrorKindPrecondition, "remote image %s is an image index, not a single-image manifest", reference)
+	}
+	configID, err := o.remoteManifestConfig(image.ID, image.Descriptor.blobDescriptor)
+	if err != nil {
+		return "", "", err
+	}
+	if err := image.Descriptor.checkConfigHint(configID); err != nil {
+		return "", "", dockerError(execution.ErrorKindProtocol, "cannot prove config ID for remote Docker manifest %s: %v", image.ID, err)
+	}
+	return image.ID, configID, nil
+}
+
+func (o *operation) remoteManifestConfig(exportID string, descriptor blobDescriptor) (string, error) {
+	if !imageIDPattern.MatchString(exportID) || !descriptor.validManifest() {
+		return "", dockerError(execution.ErrorKindProtocol, "remote Docker did not provide a supported single-image manifest descriptor")
+	}
+	if descriptor == o.image.manifest {
+		return o.image.ID, nil // Same hashed manifest already proved by Prepare.
+	}
+	if cached, ok := o.manifestConfigs[descriptor]; ok {
+		return cached, nil
+	}
+	// tar sends only the selected blob back, without extracting anything to
+	// disk. Its exit is not proof of docker save's exit, but the complete blob's
+	// size and SHA-256 independently prove the mapping we need.
+	res, runErr := o.read("docker image save " + quote(exportID) + " | tar -xOf - " + quote(descriptor.blobPath()))
+	if err := commandError(res, runErr, "read remote Docker manifest (requires tar)"); err != nil {
+		return "", err
+	}
+	configID, err := manifestConfigID([]byte(res.Stdout), descriptor)
+	if err != nil {
+		return "", dockerError(execution.ErrorKindProtocol, "cannot prove config ID for remote Docker manifest %s: %v", descriptor.Digest, err)
+	}
+	if o.manifestConfigs == nil {
+		o.manifestConfigs = make(map[blobDescriptor]string)
+	}
+	o.manifestConfigs[descriptor] = configID
+	return configID, nil
 }
 
 func missingImage(stderr string) bool {
@@ -185,17 +239,18 @@ func missingImage(stderr string) bool {
 	return strings.Contains(text, "no such image:") || strings.Contains(text, "no such object:")
 }
 
-func (o *operation) availableImage() (string, error) {
-	for _, candidate := range []string{o.image.SourceID, o.image.ID} {
+func (o *operation) availableImage(importedID string) (string, error) {
+	candidates := []string{o.image.SourceID, o.image.ID, importedID}
+	for i, candidate := range candidates {
+		if candidate == "" || slices.Contains(candidates[:i], candidate) {
+			continue
+		}
 		runtimeID, configID, err := o.inspectImage(candidate)
 		if err != nil {
 			return "", err
 		}
 		if configID == o.image.ID {
 			return runtimeID, nil
-		}
-		if o.image.SourceID == o.image.ID {
-			break
 		}
 	}
 	return "", nil
@@ -205,7 +260,7 @@ func (o *operation) importAndTag(ctx context.Context) error {
 	var runtimeID string
 	if err := o.runStage("load", func() error {
 		var err error
-		runtimeID, err = o.availableImage()
+		runtimeID, err = o.availableImage("")
 		if err != nil {
 			return err
 		}
@@ -213,10 +268,11 @@ func (o *operation) importAndTag(ctx context.Context) error {
 			o.outcome.Skipped = true
 			return nil
 		}
-		if streamErr := o.streamImage(ctx); streamErr != nil {
+		importedID, streamErr := o.streamImage(ctx)
+		if streamErr != nil {
 			return streamErr
 		}
-		runtimeID, err = o.availableImage()
+		runtimeID, err = o.availableImage(importedID)
 		if err != nil {
 			return err
 		}

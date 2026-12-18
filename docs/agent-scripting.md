@@ -15,10 +15,13 @@ cat ./check.sh | sshx run --target=prod-web --script-stdin --json
 
 - Selectors resolve configured hosts only. Use `--address=` for one literal address.
 - Script payloads are streamed on SSH stdin and are not reconstructed through shell joining.
-- `--sudo` runs the selected script interpreter as a whole via sudo. Do not embed sudo commands in a script: the script occupies stdin, so sshx cannot inject the password for nested sudo.
+- `--sudo` elevates the selected script interpreter or wraps a command in an
+  elevated shell unless it already starts with `sudo`. Do not embed sudo
+  commands in a script: sshx cannot fill a password for nested sudo.
 - The script's `#!` line selects the interpreter, so a `#!/usr/bin/env bash` payload keeps bash semantics (`set -o pipefail`, arrays, `[[ ]]`). Use `--shell=NAME` to override it. Supported: `sh`, `bash`, `zsh`, `dash`, `ksh`, `ash`; any other interpreter is rejected as `error_kind: config` without connecting. The choice appears as `action.script_runner`.
 - Dry-run and results expose payload SHA-256 and byte length, not raw script contents.
-- Multi-target `--jsonl` streams `run_started`, per-target events, and `run_finished`.
+- Multi-target `--json` or `--jsonl` streams `run_started`, per-target events,
+  and `run_finished` as JSONL. Single-target `--json` emits one document.
 - Multi-target exit codes: `0` all succeeded, `1` partial/failed/skipped/uncertain, `255` request-level failure.
 - High-risk bypasses require explicit flags; command mode and `sshx run` require `--bypass-reason=` with `--force` / `--no-safety-check`.
 - Working-directory `.env` files are not loaded. Inherited `SSH_FORCE` /

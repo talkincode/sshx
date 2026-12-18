@@ -425,6 +425,10 @@ func prepareRunPlan(config *sshclient.Config, req *execution.Request, snap *exec
 	}
 	plan.Inputs["shell"], plan.Inputs["intent"] = req.Action.ScriptRunner, req.Action.Intent
 	plan.Inputs["use_sudo"] = strconv.FormatBool(req.Action.UseSudo)
+	if req.Action.Kind == execution.ActionCommand && req.Action.UseSudo && !sshclient.CommandUsesSudo(command) {
+		// Never reuse a plan approved before --sudo actually wrapped commands.
+		plan.Inputs["sudo_command_wrapper"] = "sh-c"
+	}
 	plan.Inputs["concurrency"] = strconv.Itoa(req.Limits.Concurrency)
 	plan.Inputs["global_timeout_ns"] = strconv.FormatInt(int64(req.Limits.GlobalTimeout), 10)
 	plan.Inputs["max_output_bytes"] = strconv.Itoa(req.Limits.MaxOutputBytesPerTarget)

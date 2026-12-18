@@ -16,6 +16,10 @@ SFTP 与主机间传输支持 `--dry-run --json`、`--expect-plan`、
 错误以 `staging_path` / `cleanup_error` 保留已知暂存/清理证据；
 应读取条目实际验证，不能假定列目录等操作也有内容哈希。
 
+耗时较长的上传和中转会在 stderr 提示暂存、发布、回读校验的进度。`--quiet` 只静默
+提示，不改变 JSON 或传输结果。设置 `--host-timeout` 或 `--global-timeout` 时应为复制和
+回读都留出时间；`--timeout` 不限制这类 SFTP 复制。
+
 上传/中转逐文件暂存后发布；覆盖已有远端目的地需要受支持的原子替换，
 不可用时失败而不删除原目的地。新目的地可用普通 SFTP rename 发布。
 下载在本地目的地同目录暂存，并使用本地 OS 的 rename 语义；不把 POSIX 保证套用到
@@ -36,6 +40,10 @@ Windows。断连后可能无法清理远端暂存，结果会报告。
 ```bash
 sshx -h=prod-web --upload=./deploy/nginx.conf --to=/tmp/nginx.conf
 ```
+
+上传前可用 `--mkdir=<远端目录>` 创建缺失的父目录，中转会自行创建所需目的目录。
+支持原子替换时无需额外的覆盖开关。只有上传支持显式的 `--allow-non-atomic` 回退，
+原文件会保留在 `backup_path`。
 
 覆盖已有远程文件并需要备份/哈希前置条件时，用 [受控文件 Apply](apply.md)，不要自己拼 upload + `install`：
 

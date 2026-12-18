@@ -22,6 +22,11 @@ also expose `source_sha256` / `sha256`. Known staging/cleanup evidence is
 retained as `staging_path` / `cleanup_error` on errors. Use the actual entry verification rather than assuming
 every operation (such as listing) has content hashes.
 
+Slow uploads and relays report staging, publication and digest readback on
+stderr. `--quiet` suppresses those notices without changing JSON or transfer
+results. Budget `--host-timeout` or `--global-timeout` for both copy and readback;
+`--timeout` does not set the SFTP copy deadline.
+
 Upload/relay stage each file before publication. Overwriting an existing remote
 destination requires supported atomic replacement; when unavailable, fail
 without deleting that destination. Ordinary SFTP rename can publish a new
@@ -44,6 +49,11 @@ See [Plans, Outcomes, and Safe Retries](execution-contract.md).
 ```bash
 sshx -h=prod-web --upload=./deploy/nginx.conf --to=/tmp/nginx.conf
 ```
+
+Create a missing upload directory first with `--mkdir=<remote-dir>`. A relay
+creates required destination parents itself. Atomic replacement needs no
+extra overwrite flag; `--allow-non-atomic` is an explicit upload-only fallback
+that preserves the previous file at `backup_path`.
 
 To overwrite an existing remote file with a backup and hash precondition, use [Guarded File Apply](apply.md) instead of assembling upload + `install` yourself:
 

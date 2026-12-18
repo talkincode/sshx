@@ -12,15 +12,19 @@ import (
 func runROSCommand(client *sshclient.SSHClient, command string) (sshclient.ExecResult, error) {
 	result, err := client.RunCommandWithInput(command, nil)
 	rejected := ros.CommandDiagnostic(result.Stdout) || ros.CommandDiagnostic(result.Stderr)
-	result.Stdout, result.Stderr = redactROSOutput(result.Stdout), redactROSOutput(result.Stderr)
+	envValues := ros.ReferencesContainerEnvs(command)
 	if err == nil && rejected {
-		err = &execution.BoundaryError{Kind: "ros_command_error", Message: "RouterOS rejected the command: " + firstNonEmpty(result.Stderr, result.Stdout)}
+		message := redactROSDisplay(firstNonEmpty(result.Stderr, result.Stdout), envValues)
+		err = &execution.BoundaryError{Kind: "ros_command_error", Message: "RouterOS rejected the command: " + message}
 	}
-	return result, err
+	return result, redactROSError(err, envValues)
 }
 
 func setROSOperation(config *sshclient.Config, action, command string, remoteWrite, localWrite, unknown bool) {
-	config.ROSAction, config.Command = action, command
+	// This command is provenance for result/audit metadata. The transport
+	// receives its own unmodified command via RunCommandWithInput.
+	config.ROSAction = redactROSOutput(action)
+	config.Command = redactROSDisplay(command, ros.ReferencesContainerEnvs(command))
 	if p := preparedFrom(config); p != nil {
 		p.meta.Effects = execution.Effects{RemoteWrite: remoteWrite, LocalWrite: localWrite, Unknown: unknown}
 		p.meta.Risk = execution.RiskRead
@@ -55,6 +59,7 @@ func rosWorkflowIntent(config *sshclient.Config, spec *ros.WorkflowSpec) {
 
 func finishROSFile(config *sshclient.Config, audit *auditRecorder, client *sshclient.SSHClient, action, local, remote string, start time.Time) error {
 	outcome, operationErr := client.CopyFile(action, local, remote)
+	operationErr = redactROSError(operationErr, false)
 	result, err := fileOperationResult(config, outcome, start, operationErr)
 	if err != nil {
 		return err

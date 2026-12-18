@@ -136,7 +136,7 @@ func HandleROS(config *sshclient.Config, audit *auditRecorder) (err error) {
 			if pErr != nil {
 				return reportROSFailure(config, audit, "internal", pErr, start)
 			}
-			fmt.Println(planJSON)
+			fmt.Println(redactROSOutput(planJSON))
 			return nil
 		}
 		return handleWorkflow(config, audit, wfSpec, start)
@@ -148,33 +148,38 @@ func HandleROS(config *sshclient.Config, audit *auditRecorder) (err error) {
 		return reportROSFailure(config, audit, "usage", parseErr, start)
 	}
 
-	setROSOperation(config, strings.Join(req.Path, "/")+"/"+req.Action, ros.BuildRouterOSCommand(req), !ros.ReadOnly(req), false, !ros.ReadOnly(req))
+	rosCmd := ros.BuildRouterOSCommand(req)
+	envValues := ros.ReferencesContainerEnvs(rosCmd)
+	displayReq := redactROSRequest(req, envValues)
+	readOnly := ros.ReadOnly(req)
+	setROSOperation(config, strings.Join(req.Path, "/")+"/"+req.Action, ros.BuildRouterOSCommand(&displayReq), !readOnly, false, !readOnly)
 	// Check dry-run
 	if config.DryRun {
+		displayCommand := strings.Join(tokens, " ")
+		if req.Mapping.IsRaw() {
+			displayCommand = redactROSDisplay(displayCommand, envValues)
+		} else if config.Command != rosCmd {
+			// Use the redacted argument projection rather than joining the
+			// original argv, which drops the boundary of multi-word values.
+			displayCommand = config.Command
+		}
 		plan := &ros.ROSPlan{
 			SchemaVersion:      "roswire.command.plan.v1",
 			DryRun:             true,
-			Command:            redactROSText(strings.Join(tokens, " ")),
-			RouterOSPath:       req.Mapping.RouterOSPath,
+			Command:            displayCommand,
+			RouterOSPath:       redactROSOutput(req.Mapping.RouterOSPath),
 			Action:             req.Action,
-			ResolvedArgs:       req.Args,
-			Flags:              req.Flags,
+			ResolvedArgs:       displayReq.Args,
+			Flags:              displayReq.Flags,
 			SideEffects:        req.Mapping.SideEffects,
 			Idempotency:        req.Mapping.Idempotency,
 			WillConnect:        false,
-			WillModifyRouterOS: !ros.ReadOnly(req),
+			WillModifyRouterOS: !readOnly,
 		}
 		if req.Mapping.IsRaw() {
-			plan.RawCommand = redactROSText(req.RawCommand)
+			plan.RawCommand = displayReq.RawCommand
 			plan.ResolvedArgs = map[string]string{}
 			plan.Flags = []string{}
-		}
-		for key, value := range plan.ResolvedArgs {
-			if rosSecretKey.MatchString(key) {
-				plan.ResolvedArgs[key] = "<redacted>"
-			} else {
-				plan.ResolvedArgs[key] = redactROSText(value)
-			}
 		}
 		b, mErr := json.MarshalIndent(plan, "", "  ")
 		if mErr != nil {
@@ -214,8 +219,7 @@ func HandleROS(config *sshclient.Config, audit *auditRecorder) (err error) {
 	audit.recordPeer(client)
 	recordConnectedHops(config, client)
 
-	rosCmd := ros.BuildRouterOSCommand(req)
-	logger.GetLogger().Debug("executing RouterOS command over SSH: %s", redactROSText(rosCmd))
+	logger.GetLogger().Debug("executing RouterOS command over SSH: %s", config.Command)
 
 	res, execErr := runROSCommand(client, rosCmd)
 	if execErr != nil {
@@ -223,7 +227,8 @@ func HandleROS(config *sshclient.Config, audit *auditRecorder) (err error) {
 	}
 
 	if res.ExitCode != 0 {
-		return reportROSFailureWithExit(config, audit, "ros_exit_error", res, fmt.Errorf("RouterOS command failed with exit code %d: %s", res.ExitCode, firstNonEmpty(res.Stderr, res.Stdout)), start)
+		message := redactROSDisplay(firstNonEmpty(res.Stderr, res.Stdout), envValues)
+		return reportROSFailureWithExit(config, audit, "ros_exit_error", res, fmt.Errorf("RouterOS command failed with exit code %d: %s", res.ExitCode, message), start)
 	}
 
 	// Success reporting
@@ -232,9 +237,12 @@ func HandleROS(config *sshclient.Config, audit *auditRecorder) (err error) {
 		audit.recordCommandResult(config, client.AuthMethodUsed(), res, time.Since(start), "", nil)
 	}
 
+	stdout, stderr := redactROSDisplay(res.Stdout, envValues), redactROSDisplay(res.Stderr, envValues)
 	var data any
 	if !config.ROSRaw {
-		if parsed, ok := ros.ParseRouterOSOutput(res.Stdout); ok {
+		// Parse the display copy only for the public data field. Wrapped
+		// fragments of a secret must not survive as independent fields.
+		if parsed, ok := ros.ParseRouterOSOutput(stdout); ok {
 			data = parsed
 		}
 	}
@@ -245,11 +253,11 @@ func HandleROS(config *sshclient.Config, audit *auditRecorder) (err error) {
 		Host:          config.Host,
 		Port:          config.Port,
 		User:          config.User,
-		Command:       redactROSText(config.Command),
+		Command:       config.Command,
 		Action:        req.Action,
-		RouterOSPath:  req.Mapping.RouterOSPath,
-		Stdout:        res.Stdout,
-		Stderr:        res.Stderr,
+		RouterOSPath:  redactROSOutput(req.Mapping.RouterOSPath),
+		Stdout:        stdout,
+		Stderr:        stderr,
 		Data:          data,
 		ExitCode:      0,
 		Success:       true,
@@ -267,13 +275,13 @@ func HandleROS(config *sshclient.Config, audit *auditRecorder) (err error) {
 		return finalizeErr
 	}
 	// Human output: print stdout cleanly
-	if strings.TrimSpace(res.Stdout) != "" {
-		fmt.Print(res.Stdout)
-		if !strings.HasSuffix(res.Stdout, "\n") {
+	if strings.TrimSpace(stdout) != "" {
+		fmt.Print(stdout)
+		if !strings.HasSuffix(stdout, "\n") {
 			fmt.Println()
 		}
 	} else if req.Mapping.ActionKind != ros.ActionPrint {
-		logger.GetLogger().Success("RouterOS command %s completed successfully", redactROSText(strings.Join(tokens, " ")))
+		logger.GetLogger().Success("RouterOS command %s completed successfully", config.Command)
 	}
 	return nil
 }
@@ -348,12 +356,12 @@ func handleWorkflow(config *sshclient.Config, audit *auditRecorder, spec *ros.Wo
 			// an unknown outcome must not silently trigger a second mutation.
 			message := strings.ToLower(res.Stdout + res.Stderr)
 			if !res.ExitObserved || (!strings.Contains(message, "already have such name") && !strings.Contains(message, "already exists")) {
-				return reportROSFailureWithExit(config, audit, "ros_exec_error", res, fmt.Errorf("failed to add script: %s", redactSensitiveText(message)), start)
+				return reportROSFailureWithExit(config, audit, "ros_exec_error", res, fmt.Errorf("failed to add script: %s", redactROSOutput(firstNonEmpty(res.Stderr, res.Stdout))), start)
 			}
 			cmdSet := fmt.Sprintf(`/system script set [find name=%s] source=%s`, ros.QuoteValue(spec.ScriptName), escapedSource)
 			resSet, execSetErr := runROSCommand(client, cmdSet)
 			if execSetErr != nil || resSet.ExitCode != 0 {
-				return reportROSFailure(config, audit, "ros_exec_error", fmt.Errorf("failed to put script: %s", firstNonEmpty(res.Stderr, resSet.Stderr)), start)
+				return reportROSFailure(config, audit, "ros_exec_error", fmt.Errorf("failed to put script: %s", redactROSOutput(firstNonEmpty(res.Stderr, resSet.Stderr))), start)
 			}
 		}
 		outputMsg = fmt.Sprintf("Installed script %q (%d bytes)", spec.ScriptName, len(content))
@@ -373,10 +381,10 @@ func handleWorkflow(config *sshclient.Config, audit *auditRecorder, spec *ros.Wo
 			_ = sftpClient.Remove(spec.RemotePath) //nolint:errcheck // best-effort remote file cleanup
 		}
 		if execErr != nil || res.ExitCode != 0 {
-			return reportROSFailure(config, audit, "ros_exec_error", fmt.Errorf("import failed: %s", firstNonEmpty(res.Stderr, res.Stdout)), start)
+			return reportROSFailure(config, audit, "ros_exec_error", fmt.Errorf("import failed: %s", redactROSOutput(firstNonEmpty(res.Stderr, res.Stdout))), start)
 		}
 		outputMsg = fmt.Sprintf("Imported %s into RouterOS", spec.LocalPath)
-		resultData = map[string]any{"imported": spec.LocalPath, "output": res.Stdout}
+		resultData = map[string]any{"imported": spec.LocalPath, "output": redactROSOutput(res.Stdout)}
 
 	case ros.WorkflowExportDownload:
 		tempFile := "sshx_export_" + newAuditEventID() + ".rsc"
@@ -387,7 +395,7 @@ func handleWorkflow(config *sshclient.Config, audit *auditRecorder, spec *ros.Wo
 		exportCmd := fmt.Sprintf("/export %s file=%s", compactFlag, tempFile)
 		res, execErr := runROSCommand(client, exportCmd)
 		if execErr != nil || res.ExitCode != 0 {
-			return reportROSFailure(config, audit, "ros_exec_error", fmt.Errorf("export failed: %s", firstNonEmpty(res.Stderr, res.Stdout)), start)
+			return reportROSFailure(config, audit, "ros_exec_error", fmt.Errorf("export failed: %s", redactROSOutput(firstNonEmpty(res.Stderr, res.Stdout))), start)
 		}
 		// Wait for file
 		if waitErr := ros.WaitForRemoteFile(sftpClient, tempFile, 15*time.Second); waitErr != nil {
@@ -413,7 +421,7 @@ func handleWorkflow(config *sshclient.Config, audit *auditRecorder, spec *ros.Wo
 		backupCmd := "/system backup save name=" + ros.QuoteValue(backupName)
 		res, execErr := runROSCommand(client, backupCmd)
 		if execErr != nil || res.ExitCode != 0 {
-			return reportROSFailure(config, audit, "ros_exec_error", fmt.Errorf("backup failed: %s", firstNonEmpty(res.Stderr, res.Stdout)), start)
+			return reportROSFailure(config, audit, "ros_exec_error", fmt.Errorf("backup failed: %s", redactROSOutput(firstNonEmpty(res.Stderr, res.Stdout))), start)
 		}
 		// Wait for file
 		if waitErr := ros.WaitForRemoteFile(sftpClient, backupFile, 20*time.Second); waitErr != nil {
@@ -459,7 +467,7 @@ func handleWorkflow(config *sshclient.Config, audit *auditRecorder, spec *ros.Wo
 	if _, finalizeErr := finalizeLifecycle(config, result); finalizeErr != nil {
 		return finalizeErr
 	}
-	logger.GetLogger().Success("%s", outputMsg)
+	logger.GetLogger().Success("%s", redactROSOutput(outputMsg))
 	return nil
 }
 
@@ -512,7 +520,7 @@ func handleDoctor(config *sshclient.Config, audit *auditRecorder, start time.Tim
 				remoteDoc := &ros.RemoteDoctor{
 					Status: "connected",
 				}
-				if parsed, ok := ros.ParseRouterOSOutput(res.Stdout); ok {
+				if parsed, ok := ros.ParseRouterOSOutput(redactROSOutput(res.Stdout)); ok {
 					if rec, isRec := parsed.(map[string]any); isRec {
 						if v, ok := rec["version"].(string); ok {
 							remoteDoc.RouterOSVersion = v
@@ -533,7 +541,7 @@ func handleDoctor(config *sshclient.Config, audit *auditRecorder, start time.Tim
 			} else {
 				docPayload.Remote = &ros.RemoteDoctor{
 					Status:   "connection_failed",
-					Warnings: []string{connErr.Error()},
+					Warnings: []string{redactROSOutput(connErr.Error())},
 				}
 			}
 		}
@@ -556,6 +564,7 @@ func reportROSFailure(config *sshclient.Config, audit *auditRecorder, kind strin
 }
 
 func reportROSFailureWithExit(config *sshclient.Config, audit *auditRecorder, kind string, res sshclient.ExecResult, err error, start time.Time) error {
+	err = redactROSError(err, ros.ReferencesContainerEnvs(config.Command))
 	if audit != nil {
 		audit.recordFailure(config, sshclient.AuthMethodUnknown, kind, err)
 	}
@@ -565,12 +574,12 @@ func reportROSFailureWithExit(config *sshclient.Config, audit *auditRecorder, ki
 		Host:       config.Host,
 		Port:       config.Port,
 		User:       config.User,
-		Command:    redactROSText(config.Command),
+		Command:    config.Command,
 		ExitCode:   res.ExitCode,
 		Success:    false,
 		DurationMs: time.Since(start).Milliseconds(),
 		ErrorKind:  kind,
-		Error:      redactROSText(err.Error()),
+		Error:      err.Error(),
 		Phase:      execution.PhaseExecute,
 		Completion: execution.CompletionForAttempt(execution.PhaseExecute, kind, res.StartAttempted, res.Started, res.ExitObserved),
 	}

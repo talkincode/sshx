@@ -418,6 +418,24 @@ func TestSQLJSONFailureIncludesRemoteStderr(t *testing.T) {
 	}
 }
 
+func TestSQLJSONFailureDoesNotUseRowsAsFallbackDiagnostic(t *testing.T) {
+	config := ParseArgs([]string{"sshx", "sql", "-h=db1", "--db=app", "--json", "SELECT 1"})
+	run := &sqlRun{config: config, phase: "execute", start: time.Now()}
+	const partial = "private result row\n"
+	stdout := captureStdout(t, func() {
+		if err := run.failWithExit("remote_exit", sshclient.ExecResult{ExitCode: 3, Stdout: partial}, nil); err != ErrReported {
+			t.Fatalf("expected ErrReported, got %v", err)
+		}
+	})
+	var result sqlJSONResult
+	if err := json.Unmarshal(stdout, &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Stdout != partial || strings.Contains(result.Error, "private") || !strings.Contains(result.Error, "status 3") {
+		t.Fatalf("unexpected result or diagnostic: %#v", result)
+	}
+}
+
 func TestSQLAuditNeverCopiesDatabaseOutput(t *testing.T) {
 	config := ParseArgs([]string{
 		"sshx", "sql", "-h=app1", "--engine=sqlite", "--db-file=/srv/state.db", "--json", "UPDATE users SET name='changed' WHERE id=1",

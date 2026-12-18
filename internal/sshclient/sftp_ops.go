@@ -352,6 +352,7 @@ func publishRemoteFile(ctx context.Context, client *sftp.Client, source io.Reade
 type remotePublishOptions struct {
 	allowNonAtomic bool
 	progress       func(phase string, bytes, total int64)
+	relay          bool
 }
 
 func publishRemoteFileWithOptions(ctx context.Context, client *sftp.Client, source io.Reader, sourceKind string, expectedSize int64, requestedMode *os.FileMode, entry *FileOutcome, options remotePublishOptions) (err error) {
@@ -387,8 +388,12 @@ func publishRemoteFileWithOptions(ctx context.Context, client *sftp.Client, sour
 	}
 	_, atomicReplace := client.HasExtension("posix-rename@openssh.com")
 	nonAtomic := exists && !atomicReplace
-	if nonAtomic && !options.allowNonAtomic {
-		return boundaryError("remote_io", "publish file", fmt.Errorf("server lacks atomic replacement; existing destination preserved (use --allow-non-atomic for a replacement that keeps a backup)"))
+	if nonAtomic && (options.relay || !options.allowNonAtomic) {
+		message := "server lacks atomic replacement; existing destination preserved"
+		if !options.relay {
+			message += " (use --allow-non-atomic for a replacement that keeps a backup)"
+		}
+		return boundaryError("remote_io", "publish file", errors.New(message))
 	}
 	name, err := stagingName(entry.Path)
 	if err != nil {
@@ -438,8 +443,12 @@ func publishRemoteFileWithOptions(ctx context.Context, client *sftp.Client, sour
 	digest := sha256.New()
 	var target io.Writer = file
 	if options.progress != nil {
-		options.progress("upload", 0, expectedSize)
-		target = &copyProgressWriter{writer: file, phase: "upload", total: expectedSize, progress: options.progress}
+		phase := "upload"
+		if options.relay {
+			phase = "relay"
+		}
+		options.progress(phase, 0, expectedSize)
+		target = &copyProgressWriter{writer: file, phase: phase, total: expectedSize, progress: options.progress}
 	}
 	entry.BytesTransferred, err = copyBoundary(ctx, target, io.TeeReader(io.LimitReader(source, expectedSize+1), digest), sourceKind, "remote_io")
 	entry.SourceSHA256 = hex.EncodeToString(digest.Sum(nil))

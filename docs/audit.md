@@ -78,7 +78,9 @@ Execution audit writing remains best-effort. Persistence status/warnings are
 separate from the execution outcome and do not turn a successful mutation into
 a failed operation to retry. Repair the audit destination independently.
 Lifecycle JSON reports `audit_status: written|failed|disabled`; this status is
-not part of the execution fingerprint.
+not part of the execution fingerprint. Single-target `run --json` reports
+`written` only if both the run event and its target event were recorded.
+`--quiet` hides human audit notices, not the structured persistence status.
 See [the outcome decision table](execution-contract.md#interpret-outcomes-before-retrying).
 
 Host probes report `audit_status` separately from connection and command

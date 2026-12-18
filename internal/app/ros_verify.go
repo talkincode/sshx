@@ -53,8 +53,9 @@ func handleROSVerify(config *sshclient.Config, audit *auditRecorder, start time.
 		result.DurationMs = time.Since(start).Milliseconds()
 		result.Status, result.Success, result.ExitCode = "ok", true, 0
 		if verifyErr != nil {
+			verifyErr = redactROSError(verifyErr, false)
 			result.Status, result.Success, result.ExitCode = "error", false, -1
-			result.ErrorKind, result.Error = execution.Classify(verifyErr), redactROSText(verifyErr.Error())
+			result.ErrorKind, result.Error = execution.Classify(verifyErr), verifyErr.Error()
 		}
 		if audit != nil {
 			audit.event.ROSVerify = &result.rosVerifySubject
@@ -91,7 +92,7 @@ func handleROSVerify(config *sshclient.Config, audit *auditRecorder, start time.
 	if buildErr != nil {
 		return finish(fmt.Errorf("%w: %s", execution.ErrConfig, buildErr))
 	}
-	result.Type, result.Name, result.Properties = request.Type, redactROSText(request.Name), request.Properties
+	result.Type, result.Name, result.Properties = request.Type, redactROSOutput(request.Name), request.Properties
 	result.Before, result.Expected = redactROSProperties(request.Before), redactROSProperties(request.After)
 	if config.DryRun {
 		return encodeJSON(map[string]any{
@@ -188,7 +189,7 @@ func redactROSProperties(values map[string]string) map[string]string {
 	}
 	redacted := make(map[string]string, len(values))
 	for key, value := range values {
-		redacted[key] = redactROSText(value)
+		redacted[key] = redactROSOutput(value)
 	}
 	return redacted
 }

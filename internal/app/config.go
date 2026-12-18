@@ -566,6 +566,9 @@ func ParseArgs(args []string) *sshclient.Config {
 			// Option position: everything here must be an sshx option. Forwarding
 			// an unrecognized token as a command made typos execute with defaults
 			// and produced an error that named the wrong cause.
+			// Even when this error stops parsing, honor a later --json that the
+			// pre-scan found before the command or its separator.
+			config.JSONOutput = config.JSONOutput || jsonOutput
 			config.ArgumentError = unknownCompatOption(arg)
 			return config
 		default:

@@ -102,7 +102,36 @@ func TestSQLiteBackupFailureCannotMutate(t *testing.T) {
 	o, parseErr := rc.Protocol.Parse(output)
 	require.Error(t, parseErr)
 	assert.False(t, o.BackupReady)
+	assert.Equal(t, "write_failed", o.BackupFailure)
+	assert.Equal(t, "failed", rc.Protocol.Summarize(o, false).BackupStatus)
 	assert.False(t, o.Committed)
+	assert.Equal(t, "old\n", sqliteValue(t, conn.Path, "SELECT x FROM t WHERE id=1;"))
+	kept, readErr := os.ReadFile(backup) // #nosec G304 -- fixture backup is under t.TempDir.
+	require.NoError(t, readErr)
+	assert.Equal(t, "do-not-overwrite", string(kept))
+	work, globErr := filepath.Glob(backup + ".stream-*")
+	require.NoError(t, globErr)
+	assert.Empty(t, work, "the failure must clean up its private FIFO workspace")
+}
+
+func TestSQLiteBackupOutputOpenFailureDoesNotPublishOrMutate(t *testing.T) {
+	conn, dir := sqliteFixture(t)
+	backup := filepath.Join(dir, "snapshot.csv")
+	rc, err := conn.ExecuteWithBackupCommand("UPDATE t SET x='new' WHERE id=1", "t", "id=1", backup, BackupRows)
+	require.NoError(t, err)
+	write := "capture_sqlx_backup 5> " + maybeQuote(backup)
+	require.Contains(t, rc.Command, write)
+	// An unopenable destination deterministically exercises the same redirection
+	// failure path as a full filesystem without filling any test filesystem.
+	rc.Command = strings.Replace(rc.Command, write, "capture_sqlx_backup 5> "+maybeQuote(backup+"/not-a-file"), 1)
+	output, runErr := runSQLFixture(t, rc)
+	require.Error(t, runErr, output)
+	o, parseErr := rc.Protocol.Parse(output)
+	require.Error(t, parseErr)
+	assert.Equal(t, "write_failed", o.BackupFailure, output)
+	assert.False(t, o.Started)
+	assert.False(t, o.Committed)
+	require.NoFileExists(t, backup)
 	assert.Equal(t, "old\n", sqliteValue(t, conn.Path, "SELECT x FROM t WHERE id=1;"))
 }
 

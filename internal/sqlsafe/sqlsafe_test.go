@@ -405,9 +405,8 @@ func TestPostgresCommands(t *testing.T) {
 	})
 	t.Run("read command uses read only transaction", func(t *testing.T) {
 		rc := conn.ExecuteReadCommand("SELECT side_effecting_function()")
-		assert.Contains(t, rc.Stdin, "BEGIN TRANSACTION READ ONLY;")
-		assert.Contains(t, rc.Stdin, "SELECT side_effecting_function();")
-		assert.Contains(t, rc.Stdin, "COMMIT;")
+		assert.Contains(t, rc.Stdin, "\\set QUIET 1\nBEGIN TRANSACTION READ ONLY;\n\\unset QUIET\n")
+		assert.Contains(t, rc.Stdin, "SELECT side_effecting_function();\n\\set QUIET 1\nCOMMIT;\n")
 	})
 	t.Run("no password wrapper without key", func(t *testing.T) {
 		plain := Conn{Database: "appdb"}
@@ -420,7 +419,8 @@ func TestPostgresCommands(t *testing.T) {
 			".sshx/sql-backups/f.csv", BackupRows,
 		)
 		require.NoError(t, err)
-		assert.Contains(t, rc.Command, "umask 077; mkdir -p .sshx/sql-backups && chmod 700 .sshx/sql-backups && ")
+		assert.Contains(t, rc.Command, "umask 077;")
+		assert.Contains(t, rc.Command, "mkdir -p .sshx/sql-backups && chmod 700 .sshx/sql-backups; } || fail_sqlx_backup directory_failed")
 		assert.Contains(t, rc.Command, "BEGIN;")
 		assert.Contains(t, rc.Command, "LOCK TABLE t IN SHARE ROW EXCLUSIVE MODE;")
 		assert.Contains(t, rc.Command, "pg_catalog.pg_class")
@@ -519,23 +519,34 @@ func TestBackupPath(t *testing.T) {
 	p2 := BackupPath("/tmp/backups/", "appdb", "t", BackupTable)
 	assert.True(t, strings.HasPrefix(p2, "/tmp/backups/appdb-t-"), p2)
 	assert.True(t, strings.HasSuffix(p2, ".csv"))
+	long := BackupPath("/db-volume/backups", strings.Repeat("db/", 150), strings.Repeat("table", 100), BackupRows)
+	workspace := strings.TrimPrefix(long, "/db-volume/backups/") + ".mysql-hex.stream-" + newProtocol(EngineMySQL, "", true, true).Token
+	assert.LessOrEqual(t, len(workspace), 255)
 }
 
 func TestParseExplainRows(t *testing.T) {
-	out := `[
-  {
-    "Plan": {
-      "Node Type": "ModifyTable",
-      "Plan Rows": 42
-    }
-  }
-]`
-	rows, err := ParseExplainRows(out)
-	require.NoError(t, err)
-	assert.Equal(t, int64(42), rows)
-
-	_, err = ParseExplainRows("garbage")
-	assert.Error(t, err)
+	for _, tc := range []struct {
+		name, plan string
+		rows       int64
+	}{
+		{"read", `{"Node Type":"Seq Scan","Plan Rows":42}`, 42},
+		{"real zero", `{"Node Type":"Result","Plan Rows":0}`, 0},
+		{"returning", `{"Node Type":"ModifyTable","Plan Rows":42}`, 42},
+		{"mutation input", `{"Node Type":"ModifyTable","Plan Rows":0,"Plans":[{"Parent Relationship":"Outer","Plan Rows":2000},{"Parent Relationship":"InitPlan","Plan Rows":1}]}`, 2000},
+		{"zero input", `{"Node Type":"ModifyTable","Plan Rows":0,"Plans":[{"Parent Relationship":"Outer","Plan Rows":0}]}`, 0},
+		{"no input estimate", `{"Node Type":"ModifyTable","Plan Rows":0,"Plans":[{"Parent Relationship":"InitPlan","Plan Rows":1}]}`, -1},
+		{"ambiguous input", `{"Node Type":"ModifyTable","Plan Rows":0,"Plans":[{"Parent Relationship":"Outer","Plan Rows":1},{"Parent Relationship":"Member","Plan Rows":2}]}`, -1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows, err := ParseExplainRows(`[{"Plan":` + tc.plan + `}]`)
+			require.NoError(t, err)
+			assert.Equal(t, tc.rows, rows)
+		})
+	}
+	for _, out := range []string{"garbage", `[{"Plan":{}}]`, `[{"Plan":{"Plan Rows":-2}}]`, `[{"Plan":{"Plan Rows":1.5}}]`, `[{"Plan":{"Plan Rows":9223372036854775808}}]`} {
+		_, err := ParseExplainRows(out)
+		assert.Error(t, err, out)
+	}
 }
 
 func TestParseCommandTag(t *testing.T) {

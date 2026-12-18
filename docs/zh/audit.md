@@ -70,3 +70,5 @@ query/export 保留有效记录中的未知字段。
 执行审计仍是尽力写入，持久化状态/警告与执行结果分开，不会把成功的变更变成
 应重试的失败。应独立修复审计目的地。详见[结果决策表](execution-contract.md)。
 生命周期 JSON 的 `audit_status: written|failed|disabled` 不纳入执行指纹。
+单目标 `run --json` 只有在运行事件和该目标事件都写入后才报告 `written`。
+`--quiet` 只静默人类提示，不隐藏结构化的审计持久化状态。

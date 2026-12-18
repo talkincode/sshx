@@ -22,10 +22,57 @@ type Image struct {
 	ID        string `json:"image_id"`
 	Platform  string `json:"platform"`
 	SourceID  string `json:"source_id"`
+	manifest  blobDescriptor
 }
 
-const imageFormat = `{{json .Id}}{{with index . "Descriptor"}}{{with index . "annotations"}}{{with index . "config.digest"}} {{json .}}{{end}}{{end}}{{end}}`
-const sourceFormat = `{{json .Os}} {{json .Architecture}} {{with index . "Variant"}}{{json .}}{{else}}""{{end}} {{with index . "Descriptor"}}{{json (index . "mediaType")}}{{else}}""{{end}} ` + imageFormat
+const imageIDFormat = `{{json .Id}}`
+const imageIdentityFields = `"id":` + imageIDFormat + `,"descriptor":{{json (index . "Descriptor")}}`
+const imageFormat = `{` + imageIdentityFields + `}`
+const sourceFormat = `{"os":{{json (index . "Os")}},"architecture":{{json (index . "Architecture")}},"variant":{{json (index . "Variant")}},` + imageIdentityFields + `}`
+const driverStatusFormat = `{"driver":{{json .Driver}},"status":{{json .DriverStatus}}}`
+
+const (
+	ociManifest    = "application/vnd.oci.image.manifest.v1+json"
+	dockerManifest = "application/vnd.docker.distribution.manifest.v2+json"
+	ociIndex       = "application/vnd.oci.image.index.v1+json"
+	dockerIndex    = "application/vnd.docker.distribution.manifest.list.v2+json"
+)
+
+type inspectedImage struct {
+	ID           string           `json:"id"`
+	OS           string           `json:"os"`
+	Architecture string           `json:"architecture"`
+	Variant      string           `json:"variant"`
+	Descriptor   *imageDescriptor `json:"descriptor"`
+}
+
+type imageDescriptor struct {
+	blobDescriptor
+	Annotations map[string]string `json:"annotations"`
+}
+
+type blobDescriptor struct {
+	Digest    string `json:"digest"`
+	MediaType string `json:"mediaType"`
+	Size      int64  `json:"size"`
+}
+
+func (d blobDescriptor) isIndex() bool {
+	return d.MediaType == ociIndex || d.MediaType == dockerIndex
+}
+
+func (d blobDescriptor) isManifest() bool {
+	return d.MediaType == ociManifest || d.MediaType == dockerManifest
+}
+
+func parseImageInspect(output []byte) (inspectedImage, error) {
+	var image inspectedImage
+	if json.Unmarshal(output, &image) != nil || !imageIDPattern.MatchString(image.ID) ||
+		(image.Descriptor != nil && image.Descriptor.Digest != image.ID) {
+		return inspectedImage{}, fmt.Errorf("invalid image identity from Docker")
+	}
+	return image, nil
+}
 
 var (
 	imageIDPattern  = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
@@ -160,7 +207,9 @@ func ValidateOptions(opts Options) error {
 	return nil
 }
 
-// Prepare resolves the tagged image in the active local Docker context.
+// Prepare resolves the tagged image in the active local Docker context. ID is
+// the config digest used for cross-store equality. SourceID is the immutable
+// handle passed back to the local daemon for export.
 func Prepare(ctx context.Context, ref string) (Image, error) {
 	if err := ValidateReference(ref); err != nil {
 		return Image{}, err
@@ -172,47 +221,73 @@ func Prepare(ctx context.Context, ref string) (Image, error) {
 		}
 		return Image{}, dockerError(execution.ErrorKindLocalIO, "inspect local Docker image %s: %v", ref, err)
 	}
-	values, err := decodeImageFields(string(output))
-	if err != nil || (len(values) != 5 && len(values) != 6) {
+	inspected, err := parseImageInspect(output)
+	if err != nil {
 		return Image{}, dockerError(execution.ErrorKindLocalIO, "local Docker image %s did not resolve to one inspectable image", ref)
 	}
-	switch values[3] {
-	case "application/vnd.oci.image.index.v1+json", "application/vnd.docker.distribution.manifest.list.v2+json":
-		return Image{}, dockerError(execution.ErrorKindPrecondition, "local image %s is an image index; provide a single-platform build", ref)
+	if inspected.Descriptor != nil && inspected.Descriptor.isIndex() {
+		return Image{}, dockerError(execution.ErrorKindPrecondition,
+			"local image %s is an image index; sshx only transfers single-platform images, not indexes or their attestations. "+
+				"If attestations are not required for this transfer, rebuild with docker buildx build --platform=linux/amd64 --load --provenance=false --sbom=false -t %s . (use linux/arm64 for an ARM64 target)", ref, quote(ref))
 	}
-	platform, err := platformOf(values[0], values[1], values[2])
+	platform, err := platformOf(inspected.OS, inspected.Architecture, inspected.Variant)
 	if err != nil {
 		return Image{}, err
 	}
-	sourceID, configID, err := identities(values[4:])
-	if err != nil {
-		return Image{}, err
+	image := Image{Reference: ref, Platform: platform, SourceID: inspected.ID}
+	if inspected.Descriptor == nil {
+		status, statusErr := exec.CommandContext(ctx, "docker", "info", "--format", driverStatusFormat).Output()
+		if statusErr != nil {
+			if ctx.Err() != nil {
+				return Image{}, fmt.Errorf("identify local Docker image store: %w", ctx.Err())
+			}
+			return Image{}, dockerError(execution.ErrorKindLocalIO, "identify local Docker image store: %v", statusErr)
+		}
+		if err := requireClassicStore(status); err != nil {
+			return Image{}, err
+		}
+		image.ID = inspected.ID
+	} else {
+		configID, proofErr := localManifestConfig(ctx, *inspected.Descriptor)
+		if proofErr != nil {
+			return Image{}, proofErr
+		}
+		image.ID, image.manifest = configID, inspected.Descriptor.blobDescriptor
 	}
-	return Image{Reference: ref, ID: configID, Platform: platform, SourceID: sourceID}, nil
+	return image, nil
 }
 
-func decodeImageFields(output string) ([]string, error) {
-	fields := strings.Fields(output)
-	values := make([]string, len(fields))
-	for index, field := range fields {
-		if err := json.Unmarshal([]byte(field), &values[index]); err != nil {
-			return nil, err
+// CheckPin accepts a config ID or the exact local manifest ID already bound to
+// that config by Prepare. It does not resolve registry references or index IDs.
+func (image Image) CheckPin(expected string) error {
+	if expected == "" || expected == image.ID || expected == image.manifest.Digest {
+		return nil
+	}
+	if image.manifest.Digest != "" {
+		return dockerError(execution.ErrorKindPrecondition, "local %s resolves to config ID %s (Docker manifest ID %s), want %s", image.Reference, image.ID, image.SourceID, expected)
+	}
+	return dockerError(execution.ErrorKindPrecondition, "local %s resolves to config ID %s, want %s", image.Reference, image.ID, expected)
+}
+
+// An older API can omit the descriptor even for a containerd-backed image.
+// Only the classic store's .Id is a config digest without manifest evidence.
+func requireClassicStore(status []byte) error {
+	var info struct {
+		Driver string     `json:"driver"`
+		Status [][]string `json:"status"`
+	}
+	if json.Unmarshal(status, &info) != nil || info.Driver == "" {
+		return dockerError(execution.ErrorKindProtocol, "Docker did not report its image store type")
+	}
+	for _, row := range info.Status {
+		if len(row) != 2 {
+			return dockerError(execution.ErrorKindProtocol, "Docker did not report its image store type")
+		}
+		if row[0] == "driver-type" {
+			return dockerError(execution.ErrorKindPrecondition, "Docker did not provide an image descriptor; for the containerd image store use a Docker client and server with Engine API 1.48 or newer without an older API override")
 		}
 	}
-	return values, nil
-}
-
-// Classic image stores report the config digest as Id. Containerd-backed stores
-// can report the manifest digest and expose the config digest on the descriptor.
-func identities(values []string) (runtimeID, configID string, err error) {
-	if len(values) != 1 && len(values) != 2 {
-		return "", "", fmt.Errorf("invalid image identity from Docker")
-	}
-	runtimeID, configID = values[0], values[len(values)-1]
-	if !imageIDPattern.MatchString(runtimeID) || !imageIDPattern.MatchString(configID) {
-		return "", "", fmt.Errorf("invalid image identity from Docker")
-	}
-	return runtimeID, configID, nil
+	return nil
 }
 
 func platformOf(os, arch, variant string) (string, error) {

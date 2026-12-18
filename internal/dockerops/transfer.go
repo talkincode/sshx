@@ -10,7 +10,7 @@ import (
 	"github.com/talkincode/sshx/internal/execution"
 )
 
-func (o *operation) streamImage(ctx context.Context) error {
+func (o *operation) streamImage(ctx context.Context) (string, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	reader, writer := io.Pipe()
@@ -46,12 +46,18 @@ func (o *operation) streamImage(ctx context.Context) error {
 		producerErr = <-producer
 	}
 	if err := commandError(res, runErr, "load Docker image on remote daemon"); err != nil {
-		return err
+		return "", err
 	}
 	if producerErr != nil {
-		return dockerError(execution.ErrorKindLocalIO, "export local Docker image: %v", producerErr)
+		return "", dockerError(execution.ErrorKindLocalIO, "export local Docker image: %v", producerErr)
 	}
-	return nil
+	// A containerd destination can assign a different manifest ID when loading
+	// a classic archive. Treat a single reported ID only as a lookup candidate;
+	// availableImage still checks the exact runtime ID and expected config digest.
+	if id, found := strings.CutPrefix(strings.TrimSpace(res.Stdout), "Loaded image ID: "); found && imageIDPattern.MatchString(id) {
+		return id, nil
+	}
+	return "", nil
 }
 
 type transferReader struct {
@@ -73,10 +79,10 @@ func (o *operation) tagImage(runtimeID string) error {
 	// Check the current tag in the same remote command that would publish it.
 	// The daemon supplies no compare-and-swap operation, so report and verify
 	// the final tag before a Compose deployment can use it.
-	command := `current=$(docker image inspect --format ` + quote(imageFormat) + ` ` + quote(o.image.Reference) + ` 2>&1)
+	command := `current=$(docker image inspect --format ` + quote(imageIDFormat) + ` ` + quote(o.image.Reference) + ` 2>&1)
 if [ "$?" = 0 ]; then
     case "$current" in
-        ` + quote(`"`+o.image.ID+`"`) + `|*` + quote(` "`+o.image.ID+`"`) + `) printf '%s\n' unchanged; exit 0 ;;
+        ` + quote(`"`+runtimeID+`"`) + `) printf '%s\n' unchanged; exit 0 ;;
         *) exit 41 ;;
     esac
 fi

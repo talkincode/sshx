@@ -29,6 +29,7 @@ func TestSQLProtocolRejectsDamagedEvidence(t *testing.T) {
 	p := newProtocol(EngineSQLite, "UPDATE t SET x=1", true, true)
 	start := p.frame("start", "1") + "\n"
 	backup := p.frame("backup", "ready") + "\n"
+	writeFailed := p.frame("backup", "write_failed") + "\n"
 	affected := p.frame("affected", "1") + "\n"
 	commit := p.frame("commit", "acknowledged") + "\n"
 	cases := []struct {
@@ -45,6 +46,9 @@ func TestSQLProtocolRejectsDamagedEvidence(t *testing.T) {
 		{"overflow", start + backup + p.frame("affected", "9223372036854775808") + "\n", true, false},
 		{"malformed", start + p.frame("affected", "1|extra") + "\n", true, false},
 		{"missing backup", start + affected + commit, false, false},
+		{"failed backup cannot commit", start + writeFailed + commit, true, false},
+		{"failed backup cannot become ready", start + writeFailed + backup, true, false},
+		{"unknown backup failure", p.frame("backup", "unexpected_failure") + "\n", true, false},
 		{"missing rows", start + backup + commit, false, true},
 		{"lost commit", start + backup + affected, false, false},
 		{"truncated commit", start + backup + affected + p.frame("commit", "ack"), true, false},

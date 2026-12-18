@@ -24,6 +24,10 @@ sshx text -h=prod-web --journal=nginx.service --since=1h --preset=error --json
 
 - `--path=/abs/file` — SFTP 流式扫描普通文件。默认 `--scan=end` 读末尾 8MiB。拒绝符号链接、目录和二进制。
 - `--journal=UNIT` — sshx 持有的 `journalctl` argv。Agent 不自由拼 journalctl 参数。
+  `--since=20m` 表示「20 分钟前」，支持以 `s`、`m`、`h`、`d` 结尾的短写。
+
+单独指定 `--tail` 或 `--limit` 会返回行窗口，即使文件行数不足也会返回已有的行。
+需要过滤时，再加 `--preset` 或 `--pattern`。
 
 `--sudo` 经 stdin 注入 sudo 秘密。
 

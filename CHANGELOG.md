@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-18
+
+### Security
+
+- Build with Go 1.26.12 for the standard-library fixes GO-2026-7049,
+  GO-2026-7051, and GO-2026-7052.
+- Require a confirmed input handoff before sending sudo command or script
+  data. Reject unexpected input before starting the application, and mask
+  echoed copies of the sent sudo credential in both result streams.
+- Redact folded RouterOS token/password arguments and container environment
+  values in text, structured results and applicable diagnostics. Raw display
+  still redacts; file downloads preserve the original bytes.
+
+### Fixed
+
+- `run --sudo` elevates command execution as well as scripts. Explicit
+  `sudo -n` no longer invokes auto-fill or reads the sudo keyring. Re-preview
+  plans for commands that request the new privileged wrapper.
+- Preserve single-target JSON on local argument failures and under audit
+  write failure. `--quiet` suppresses audit notices; `run --json` reports
+  `audit_status` independently of remote outcomes.
+- Docker push/deploy compares proven config digests across classic and
+  containerd stores. A single-image manifest can pin the local source; image
+  indexes still fail with a build recommendation.
+- Show SFTP relay progress on stderr and close a finished SFTP subsystem
+  without waiting for its application-level EOF or closing the SSH connection.
+- Report PostgreSQL mutation row estimates from EXPLAIN input plans rather
+  than a misleading `ModifyTable` output count. SQL backup failures identify
+  the destination and are not presented as usable restore points.
+- Return the requested `text --tail` or `--limit` slice without implicit
+  exception filters; interpret journal `--since=20m` as a relative timestamp.
+
 ## [0.25.0] - 2026-12-06
 
 ### Added
@@ -980,7 +1012,8 @@ diagnostics).
 - CI/CD workflow and automated release process
 - Tag creation script
 
-[Unreleased]: https://github.com/talkincode/sshx/compare/v0.25.0...HEAD
+[Unreleased]: https://github.com/talkincode/sshx/compare/v0.26.0...HEAD
+[0.26.0]: https://github.com/talkincode/sshx/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/talkincode/sshx/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/talkincode/sshx/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/talkincode/sshx/compare/v0.22.1...v0.23.0

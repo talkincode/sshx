@@ -140,7 +140,7 @@ func RunContext(ctx context.Context, args []string) (err error) {
 			audit.event.Metadata = meta
 		}
 		if auditErr := audit.finish(config, err); auditErr != nil {
-			writeDiagnosticNote(os.Stderr, "sshx: warning: failed to write audit event: %v (set SSHX_AUDIT_OUTPUT or --audit-output to a writable directory)\n", auditErr)
+			writeDiagnosticNote(noticeWriter(config), "sshx: warning: failed to write audit event: %v (set SSHX_AUDIT_OUTPUT or --audit-output to a writable directory)\n", auditErr)
 		}
 	}()
 	if config.ExpectPlan != "" && config.Mode != "run" && !remoteOperation(config) {
@@ -340,24 +340,15 @@ func RunContext(ctx context.Context, args []string) (err error) {
 	}
 	inheritJumpPassword(config)
 
-	// Auto-fill sudo password if needed
-	if sshclient.CommandUsesSudo(config.Command) && config.SudoKey != "" {
-		if contextErr := operationContextError(config); contextErr != nil {
-			return reportPlanFailure(config, audit, contextErr)
-		}
-		password, pwdErr := sshclient.GetSudoPassword(config.SudoKey)
-		if contextErr := operationContextError(config); contextErr != nil {
-			return reportPlanFailure(config, audit, contextErr)
-		}
-		if pwdErr != nil {
-			if config.ExpectPlan != "" {
-				return reportSSHFailure(config, audit, sshclient.AuthMethodUnknown, "auth", fmt.Errorf("resolve admitted sudo credential: %w", pwdErr))
+	if sshclient.CommandAllowsSudoAutofill(config.Command) && config.SudoKey != "" {
+		// Do not open the keyring for cached credentials, NOPASSWD, root,
+		// failed SSH admission, or a request that explicitly passed sudo -n.
+		key := config.SudoKey
+		config.SudoPasswordSource = func() (string, error) {
+			if contextErr := operationContextError(config); contextErr != nil {
+				return "", contextErr
 			}
-			logger.GetLogger().Warning("failed to get sudo password from keyring: %v", pwdErr)
-			logger.GetLogger().Info("Continuing without sudo password auto-fill...")
-		} else {
-			config.SudoPassword = password
-			logger.GetLogger().Success("Sudo password will be auto-filled when prompted")
+			return sshclient.GetSudoPassword(key)
 		}
 	} else if hint, needed := sshclient.NonLeadingSudoHint(config.Command); needed && config.SudoKey != "" {
 		// Warn before connecting: this command will prompt for a password that
@@ -455,9 +446,8 @@ func reportSSHFailure(config *sshclient.Config, audit *auditRecorder, authMethod
 
 // reportSudoPromptFailure explains a sudo refusal sshx cannot help with: the
 // stored password is only injected for a leading sudo, so a mid-command sudo
-// stops with "a password is required". It writes straight to stderr rather than
-// through the logger, because it explains a failed run to a caller that may be
-// running with diagnostics quieted.
+// stops with "a password is required". It follows the notice policy, independent
+// of the configured log level.
 func reportSudoPromptFailure(w io.Writer, command, output string) {
 	hint, needed := sshclient.NonLeadingSudoHint(command)
 	if !needed || !sshclient.SudoPasswordPromptFailure(output) {

@@ -774,7 +774,7 @@ func auditWouldReadSecret(config *sshclient.Config) bool {
 	}
 	switch config.Mode {
 	case "ssh":
-		return sshclient.CommandUsesSudo(config.Command) && config.SudoKey != ""
+		return sshclient.CommandAllowsSudoAutofill(config.Command) && config.SudoKey != ""
 	case "password":
 		return config.PasswordAction == "get" || config.PasswordAction == "check" || config.PasswordAction == "delete" || config.PasswordAction == "list"
 	case "host":
