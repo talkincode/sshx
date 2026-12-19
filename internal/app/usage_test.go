@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/talkincode/sshx/internal/sshclient"
+	"github.com/talkincode/sshx/skills"
 )
 
 func TestPrintUsage(t *testing.T) {
@@ -141,6 +142,16 @@ func TestPrintUsage_OutputFormat(t *testing.T) {
 	lines := strings.Split(output, "\n")
 	if len(lines) < 50 {
 		t.Errorf("Expected at least 50 lines of usage text, got %d", len(lines))
+	}
+}
+
+func TestSourceBindExampleUsesDocumentationAddress(t *testing.T) {
+	const example = "sshx --host-add --host-name=edge --bind=en0 -h=192.0.2.10 -p=2222"
+	if !strings.Contains(usageHostExamples, example) {
+		t.Error("CLI help must use the public source bind example")
+	}
+	if !strings.Contains(string(skills.SSHX()), example) {
+		t.Error("bundled skill must use the public source bind example")
 	}
 }
 

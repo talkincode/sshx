@@ -11,3 +11,5 @@ bin/*
 /dist/
 /sshx
 /book
+# Local review notes and audit evidence
+/docs/reviews/
