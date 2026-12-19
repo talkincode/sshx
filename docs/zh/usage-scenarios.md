@@ -233,7 +233,7 @@ sshx -h=prod-web -- echo --force belongs-to-the-remote-command
 ## 场景 21：共享前先测试新的主机条目
 
 ```bash
-sshx --host-add --host-name=staging-api -h=10.0.8.21 -u=deploy -i=~/.ssh/staging.pem -pk=staging-api-sudo
+sshx --host-add --host-name=staging-api -h=203.0.113.21 -u=deploy -i=~/.ssh/staging.pem -pk=staging-api-sudo
 sshx --host-test=staging-api
 sshx -h=staging-api --dry-run --json "sudo systemctl reload api"
 ```

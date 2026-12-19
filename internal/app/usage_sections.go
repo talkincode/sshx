@@ -901,7 +901,7 @@ Host Management Examples:
   sshx --host-add --host-name=prod-db -h=192.168.1.200 -u=admin -i=~/.ssh/prod-db.pem
 
   # Persist a source bind for a named host
-  sshx --host-add --host-name=edge --bind=en0 -h=100.117.253.247 -p=18922
+  sshx --host-add --host-name=edge --bind=en0 -h=192.0.2.10 -p=2222
 
   # Update host IP address
   sshx --host-update --host-name=prod-web -h=192.168.1.101

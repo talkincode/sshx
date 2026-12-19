@@ -11,7 +11,7 @@
         "kind": "build",
         "isDefault": true
       },
-      "detail": "cd /Volumes/ExtDISK/github/sshx; go test ./..."
+      "detail": "go test ./..."
     }
   ]
 }

@@ -111,8 +111,8 @@ sshx --host-import=web1 --dry-run --json
 本机到 `app` 不可达、但命名主机 `edge` 可达时，在目标上配置 `via`。sshx 只为这一次调用先连 `edge`，再通过 SSH `direct-tcpip` 通道连 `app`。不会在本机监听端口，进程退出后没有可拆的隧道。
 
 ```bash
-sshx --host-add --host-name=edge -h=100.64.0.10 -u=jump
-sshx --host-add --host-name=app -h=10.0.0.5 -u=app --via=edge
+sshx --host-add --host-name=edge -h=192.0.2.10 -u=jump
+sshx --host-add --host-name=app -h=198.51.100.5 -u=app --via=edge
 sshx -h=app --json "uptime"
 sshx -h=app --via=          # 本次强制直连
 ```

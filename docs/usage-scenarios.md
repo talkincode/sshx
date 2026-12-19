@@ -234,7 +234,7 @@ Why this is useful: `--` makes the boundary between local `sshx` flags and remot
 ## Scenario 21: Test A New Host Entry Before Sharing It
 
 ```bash
-sshx --host-add --host-name=staging-api -h=10.0.8.21 -u=deploy -i=~/.ssh/staging.pem -pk=staging-api-sudo
+sshx --host-add --host-name=staging-api -h=203.0.113.21 -u=deploy -i=~/.ssh/staging.pem -pk=staging-api-sudo
 sshx --host-test=staging-api
 sshx -h=staging-api --dry-run --json "sudo systemctl reload api"
 ```

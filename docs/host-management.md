@@ -112,8 +112,8 @@ The top-level `key` is the default SSH private key. A per-host `key` overrides i
 When the local machine cannot reach `app` but named host `edge` can, persist `via` on the target. sshx opens one SSH session to `edge`, then a `direct-tcpip` channel to `app`, for this invocation only. There is no local listen port and nothing to tear down after the process exits.
 
 ```bash
-sshx --host-add --host-name=edge -h=100.64.0.10 -u=jump
-sshx --host-add --host-name=app -h=10.0.0.5 -u=app --via=edge
+sshx --host-add --host-name=edge -h=192.0.2.10 -u=jump
+sshx --host-add --host-name=app -h=198.51.100.5 -u=app --via=edge
 sshx -h=app --json "uptime"
 sshx -h=app --via=          # force a direct connection for one run
 ```

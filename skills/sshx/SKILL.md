@@ -707,7 +707,7 @@ sshx -h=host --rm=/tmp/oldfile.txt                       # remove
 # Add (flags or interactive). Each host may carry its own key (-i) and password key (-pk).
 sshx --host-add --host-name=prod-web -h=192.168.1.100 -u=root -pk=prod-web --host-desc="Prod web"
 sshx --host-add --host-name=prod-db  -h=192.168.1.200 -u=admin -i=~/.ssh/prod-db.pem
-sshx --host-add --host-name=edge --bind=en0 -h=100.117.253.247 -p=18922
+sshx --host-add --host-name=edge --bind=en0 -h=192.0.2.10 -p=2222
 
 sshx --host-update --host-name=prod-web -h=192.168.1.101   # change one or more fields
 sshx --host-update --host-name=edge --bind=               # clear a persisted source bind

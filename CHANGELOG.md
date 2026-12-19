@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Use documentation addresses in the source bind, jump host and staging
+  examples in CLI help, the bundled skill and the guides.
+
 ## [0.26.0] - 2026-12-18
 
 ### Security

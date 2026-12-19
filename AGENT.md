@@ -550,6 +550,13 @@ MCP), tunneling, or a GUI is explicitly **rejected** unless the mission in
 
 When working in this repo:
 
+Treat this repository and its release artifacts as public. Use fictional
+project names, `example.com` and documentation addresses such as `192.0.2.10`
+or `2001:db8::10` in new examples and fixtures. Keep internal project details,
+private URLs, host inventories, local paths and raw logs out of code, docs,
+tests, CLI help, bundled skills, commits, issues and PRs. Keep local review
+material outside `docs/` because mdBook can copy files into the published site.
+
 1. **Stay within the mission.** Re-read §3 before adding features. Default to a
    smaller change. Never introduce a daemon, a cross-invocation connection pool, an HTTP/SSE
    protocol server, tunneling, or a GUI.
