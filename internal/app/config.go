@@ -350,6 +350,22 @@ func ParseArgs(args []string) *sshclient.Config {
 			return config
 		}
 		switch verb {
+		case "console":
+			config.Mode = "console"
+			config.JSONOutput = jsonOutput
+			for _, arg := range verbArgs {
+				switch {
+				case arg == "--dry-run":
+					config.DryRun = true
+				case arg == "--no-audit":
+					config.AuditEnabled = false
+				case strings.HasPrefix(arg, "--audit-output="):
+					config.AuditOutput = strings.TrimPrefix(arg, "--audit-output=")
+				case isConsoleAction(arg) && config.ConsoleAction == "":
+					config.ConsoleAction = arg
+				}
+			}
+			return config
 		case "plugin":
 			parsePluginArgs(config, verbArgs)
 			return config

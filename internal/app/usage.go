@@ -27,7 +27,7 @@ type usageSection struct {
 }
 
 // helpVerbs are the subcommands that answer `sshx <verb> --help`.
-var helpVerbs = []string{"run", "apply", "file", "docker", "sql", "text", "inspect", "plugin", "skill", "audit", "login", "mcp", "ros"}
+var helpVerbs = []string{"run", "apply", "file", "docker", "sql", "text", "inspect", "plugin", "skill", "audit", "login", "mcp", "ros", "console"}
 
 // verbSharedSections are the blocks every remote verb accepts, repeated in each
 // per-verb help so one call answers "what may I pass here?".
@@ -63,6 +63,7 @@ func usageSections() []usageSection {
 		{title: "Guarded File Apply", verb: "apply", summary: "Replace one remote file with a precondition, backup, verified publication, and optional private sudo stage directory.", text: usageApply},
 		{title: "Remote File Verification", verb: "file", summary: "Read a remote file digest and compare it with the before and expected digests on a new SFTP connection.", text: usageFileVerify},
 		{title: "Text Dissection", verb: "", summary: "", text: usageText},
+		{title: "Local Serial Console", verb: "console", summary: "Manage local serial ports and run bounded serial exchanges.", text: usageConsole},
 		{title: "Interactive Login", verb: "login", summary: "Open one human interactive TTY session on a host already known to sshx.", text: usageLogin},
 		{title: "Plugin Management", verb: "plugin", summary: "Install, create, list, validate, trust, and remove local inspection plugins.", text: usagePlugin},
 		{title: "Agent Skill Installation", verb: "skill", summary: "Install or update the sshx Agent skill embedded in the binary.", text: usageSkill},
@@ -142,7 +143,7 @@ func verbUsageSections(verb string) []usageSection {
 		}
 	}
 	for _, section := range usageSections() {
-		if section.verb == "" && containsString(verbSharedSections, section.title) {
+		if verb != "console" && section.verb == "" && containsString(verbSharedSections, section.title) {
 			sections = append(sections, section)
 		}
 	}
@@ -174,7 +175,9 @@ func renderVerbUsage(verb string, sections []usageSection) string {
 			out.WriteString(section.text)
 		}
 	}
-	out.WriteString("Shared options and semantics:\n")
+	if verb != "console" {
+		out.WriteString("Shared options and semantics:\n")
+	}
 	for _, section := range sections {
 		if section.verb == "" {
 			out.WriteString(section.text)

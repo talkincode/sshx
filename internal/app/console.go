@@ -1,0 +1,390 @@
+package app
+
+import (
+	"context"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/talkincode/sshx/internal/console"
+	"github.com/talkincode/sshx/internal/sshclient"
+	"golang.org/x/term"
+)
+
+var consoleName = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$")
+
+func isConsoleAction(s string) bool {
+	switch s {
+	case "list", "add", "remove", "capture", "expect", "request", "open":
+		return true
+	}
+	return false
+}
+
+type consoleCommand struct {
+	console.Operation
+	Name    string
+	Path    string
+	Format  string
+	Baud    int
+	Framing string
+}
+
+func parseConsole(args []string, jsonOutput bool) (consoleCommand, error) {
+	var cmd consoleCommand
+	var words []string
+	opts := map[string]string{}
+	for _, arg := range args {
+		switch arg {
+		case "--quiet", "--no-notices", "--json", "--no-audit", "--dry-run":
+			continue
+		}
+		if !strings.HasPrefix(arg, "-") {
+			words = append(words, arg)
+			continue
+		}
+		k, v, ok := strings.Cut(arg, "=")
+		if !ok || v == "" || opts[k] != "" {
+			return cmd, errors.New("expected unique --option=value arguments")
+		}
+		opts[k] = v
+	}
+	delete(opts, "--audit-output")
+	if len(words) == 0 || !isConsoleAction(words[0]) || len(words) > 2 {
+		return cmd, errors.New("expected console ACTION [NAME], see sshx console --help")
+	}
+	cmd.Action = words[0]
+	if len(words) == 2 {
+		cmd.Name = words[1]
+		if !consoleName.MatchString(cmd.Name) {
+			return cmd, errors.New("invalid console name")
+		}
+	}
+	take := func(k string) string { v := opts[k]; delete(opts, k); return v }
+	if cmd.Action != "list" && cmd.Action != "remove" {
+		cmd.Path = take("--serial")
+		if value := take("--baud"); value != "" {
+			baud, err := strconv.Atoi(value)
+			if err != nil || baud <= 0 {
+				return cmd, errors.New("invalid --baud")
+			}
+			cmd.Baud = baud
+		}
+		cmd.Framing = strings.ToUpper(take("--framing"))
+	}
+	switch cmd.Action {
+	case "list":
+		if cmd.Name != "" {
+			return cmd, errors.New("list takes no target")
+		}
+	case "remove":
+		if cmd.Name == "" {
+			return cmd, errors.New("remove requires a name")
+		}
+	case "add":
+		if cmd.Name == "" || cmd.Path == "" {
+			return cmd, errors.New("add requires a name and --serial=PATH")
+		}
+	default:
+		if (cmd.Name == "") == (cmd.Path == "") {
+			return cmd, errors.New("specify a console name or --serial=PATH")
+		}
+	}
+	if cmd.Action == "open" && jsonOutput {
+		return cmd, errors.New("open is human-only and does not support --json")
+	}
+	if cmd.Action == "capture" || cmd.Action == "expect" || cmd.Action == "request" {
+		key := "--timeout"
+		if cmd.Action == "capture" {
+			key = "--duration"
+		}
+		timeout, err := time.ParseDuration(firstNonEmpty(take(key), "10s"))
+		if err != nil || timeout <= 0 || timeout > 24*time.Hour {
+			return cmd, errors.New("duration must be positive and at most 24h")
+		}
+		cmd.Timeout = timeout
+		limit, err := strconv.Atoi(firstNonEmpty(take("--max-bytes"), "1048576"))
+		if err != nil || limit < 1 || limit > 16<<20 {
+			return cmd, errors.New("--max-bytes must be 1..16777216")
+		}
+		cmd.Limit = limit
+		cmd.Format = firstNonEmpty(take("--format"), "text")
+		switch cmd.Format {
+		case "text", "hex":
+		case "raw":
+			if jsonOutput || term.IsTerminal(1) {
+				return cmd, errors.New("raw requires redirected stdout without --json")
+			}
+		default:
+			return cmd, errors.New("unknown --format")
+		}
+	}
+	if cmd.Action == "expect" {
+		cmd.Match = []byte(take("--match"))
+		if len(cmd.Match) == 0 {
+			return cmd, errors.New("expect requires --match=TEXT")
+		}
+	}
+	if cmd.Action == "request" {
+		if msg := take("--send"); msg != "" {
+			eol, ok := map[string]string{"": "", "none": "", "cr": "\r", "lf": "\n", "crlf": "\r\n"}[take("--eol")]
+			if !ok {
+				return cmd, errors.New("invalid --eol")
+			}
+			cmd.Send = []byte(msg + eol)
+		} else {
+			data, err := hex.DecodeString(take("--send-hex"))
+			if err != nil || len(data) == 0 {
+				return cmd, errors.New("request requires --send=TEXT or --send-hex=HEX")
+			}
+			cmd.Send = data
+		}
+		if len(cmd.Send) > 65536 {
+			return cmd, errors.New("request exceeds 64 KiB")
+		}
+		if until := take("--until"); until != "" {
+			cmd.Match = []byte(until)
+		} else if prefix := take("--length-prefix"); prefix != "" {
+			widths := map[string]int{"u16le": 2, "u16be": 2, "u32le": 4, "u32be": 4}
+			if widths[prefix] == 0 || widths[prefix] > cmd.Limit {
+				return cmd, errors.New("invalid --length-prefix or insufficient receive limit")
+			}
+			cmd.LengthPrefix = prefix
+		} else {
+			size, err := strconv.Atoi(take("--read-bytes"))
+			if err != nil || size <= 0 || size > cmd.Limit {
+				return cmd, errors.New("specify --until=TEXT, --length-prefix or --read-bytes=N within receive limit")
+			}
+			cmd.Exact = size
+		}
+	}
+	if len(cmd.Match) > cmd.Limit {
+		return cmd, errors.New("match exceeds receive limit")
+	}
+	if len(opts) > 0 {
+		return cmd, errors.New("unsupported or conflicting console options, see sshx console --help")
+	}
+	return cmd, nil
+}
+
+type consoleAlias struct {
+	console.Profile
+	ResolvedPath string `json:"resolved_path,omitempty"`
+	Status       string `json:"status"`
+}
+
+type consoleReply struct {
+	Schema     string           `json:"schema_version"`
+	ID         string           `json:"execution_id"`
+	Action     string           `json:"action"`
+	Success    bool             `json:"success"`
+	ErrorKind  string           `json:"error_kind,omitempty"`
+	Error      string           `json:"error,omitempty"`
+	DryRun     bool             `json:"dry_run"`
+	Profile    *console.Profile `json:"profile,omitempty"`
+	Ports      *[]console.Port  `json:"ports,omitempty"`
+	Aliases    []consoleAlias   `json:"aliases,omitempty"`
+	Format     string           `json:"format,omitempty"`
+	Output     string           `json:"data,omitempty"`
+	Timeout    string           `json:"timeout,omitempty"`
+	PlannedTX  int              `json:"planned_bytes,omitempty"`
+	MaxBytes   int              `json:"max_bytes,omitempty"`
+	Prefix     string           `json:"length_prefix,omitempty"`
+	Exact      int              `json:"read_bytes,omitempty"`
+	WriteState string           `json:"write_state,omitempty"`
+	console.Result
+}
+
+func executeConsole(ctx context.Context, cmd consoleCommand, r *consoleReply) error {
+	s, err := LoadSettings()
+	if err != nil {
+		return err
+	}
+	idx := slices.IndexFunc(s.Consoles, func(p console.Profile) bool { return p.Name == cmd.Name })
+	if cmd.Action == "list" {
+		var ports []console.Port
+		if !r.DryRun {
+			ports, err = console.Discover(ctx)
+			if err != nil {
+				return err
+			}
+			r.Ports = &ports
+		}
+		for _, saved := range s.Consoles {
+			alias := consoleAlias{Profile: saved, Status: "unchecked"}
+			if !r.DryRun {
+				current, resolveErr := saved.Port.Resolve(ports)
+				alias.Status = "present"
+				if resolveErr != nil {
+					alias.Status = consoleError(resolveErr, r)
+				}
+				alias.ResolvedPath = current.Path
+			}
+			r.Aliases = append(r.Aliases, alias)
+		}
+		return nil
+	}
+	p := console.Profile{Name: cmd.Name, Port: console.Port{Path: cmd.Path}, Baud: 115200, Framing: "8N1"}
+	r.Profile = &p
+	if cmd.Action == "add" {
+		if idx >= 0 {
+			return errors.New("console name already exists")
+		}
+	} else if cmd.Name != "" {
+		if idx < 0 {
+			return errors.New("unknown console name")
+		}
+		p = s.Consoles[idx]
+	}
+	if cmd.Action == "remove" {
+		if r.DryRun {
+			return nil
+		}
+		s.Consoles = slices.Delete(s.Consoles, idx, idx+1)
+		return SaveSettings(s)
+	}
+	if cmd.Baud != 0 {
+		p.Baud = cmd.Baud
+	}
+	if cmd.Framing != "" {
+		p.Framing = cmd.Framing
+	}
+	if err = p.Validate(); err != nil {
+		return err
+	}
+	if cmd.Timeout > 0 {
+		r.Timeout = cmd.Timeout.String()
+	}
+	r.PlannedTX = len(cmd.Send)
+	r.Prefix, r.Exact, r.MaxBytes = cmd.LengthPrefix, cmd.Exact, cmd.Limit
+	r.Format = cmd.Format
+	if r.DryRun {
+		return nil
+	}
+	ports, err := console.Discover(ctx)
+	if err != nil {
+		return err
+	}
+	if cmd.Path != "" {
+		i := slices.IndexFunc(ports, func(port console.Port) bool { return port.Path == cmd.Path })
+		if i < 0 {
+			return console.ErrMissing
+		}
+		p.Port = ports[i]
+	}
+	if cmd.Path == "" || cmd.Action == "add" {
+		resolved, resolveErr := p.Port.Resolve(ports)
+		if resolveErr != nil {
+			return resolveErr
+		}
+		p.Port = resolved
+	}
+	if cmd.Action == "add" {
+		s.Consoles = append(s.Consoles, p)
+		return SaveSettings(s)
+	}
+	err = console.Run(ctx, p, cmd.Operation, &r.Result)
+	if r.Format == "text" && !utf8.Valid(r.Data) {
+		r.Format = "hex"
+	}
+	switch r.Format {
+	case "hex":
+		r.Output = hex.EncodeToString(r.Data)
+	case "text":
+		r.Output = string(r.Data)
+	}
+	return err
+}
+
+func consoleError(err error, r *consoleReply) string {
+	switch {
+	case errors.Is(err, console.ErrBusy):
+		return "busy"
+	case errors.Is(err, console.ErrMissing), errors.Is(err, os.ErrNotExist):
+		return "not_found"
+	case errors.Is(err, console.ErrAmbiguous):
+		return "ambiguous"
+	case errors.Is(err, console.ErrLimit):
+		return "limit"
+	case errors.Is(err, console.ErrDisconnected):
+		return "disconnected"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	case errors.Is(err, os.ErrPermission):
+		return "permission"
+	case r.Opened || errors.As(err, new(*os.PathError)):
+		return "local_io"
+	default:
+		return "config"
+	}
+}
+
+func handleConsole(c *sshclient.Config, audit *auditRecorder, args []string) error {
+	r := consoleReply{Schema: "sshx.console.v1", ID: c.ExecutionID, Action: c.ConsoleAction, DryRun: c.DryRun}
+	cmd, err := parseConsole(args, c.JSONOutput)
+	if err == nil {
+		err = executeConsole(c.Context, cmd, &r)
+	}
+	if cmd.Action == "request" && r.PlannedTX > 0 {
+		switch {
+		case r.Sent == 0:
+			r.WriteState = "not_sent"
+		case r.Sent < r.PlannedTX:
+			r.WriteState = "partial"
+		default:
+			r.WriteState = "sent"
+		}
+	}
+	if audit != nil {
+		audit.event.ConsoleTX = r.Sent
+		audit.event.ConsoleRX = r.Received
+		if r.Profile != nil {
+			audit.event.ConsoleName = r.Profile.Name
+			audit.event.ConsolePort = r.Profile.Port.Path
+		}
+	}
+	r.Success = err == nil
+	if err != nil {
+		r.ErrorKind = consoleError(err, &r)
+		r.Error = err.Error()
+		c.ReportedErrorKind = r.ErrorKind
+		c.ReportedError = r.Error
+	}
+	if c.JSONOutput || c.DryRun {
+		if outputErr := encodeJSON(r); outputErr != nil {
+			return outputErr
+		}
+		if err != nil {
+			return ErrReported
+		}
+		return nil
+	}
+	if r.Ports != nil {
+		for _, p := range *r.Ports {
+			fmt.Printf("%s\t%s:%s\t%q\t%q\n", p.Path, p.VID, p.PID, p.Product, p.Serial)
+		}
+		for _, p := range r.Aliases {
+			label := firstNonEmpty(p.ResolvedPath, p.Status)
+			fmt.Printf("%s -> %s (%d %s)\n", p.Name, label, p.Baud, p.Framing)
+		}
+	} else if r.Format == "raw" {
+		_, outErr := os.Stdout.Write(r.Data)
+		return errors.Join(err, outErr)
+	} else if r.Output != "" {
+		if _, outErr := fmt.Fprint(os.Stdout, r.Output); outErr != nil {
+			return outErr
+		}
+	} else if err == nil && (cmd.Action == "add" || cmd.Action == "remove") {
+		fmt.Printf("%s %s (%s)\n", cmd.Action, cmd.Name, r.Profile.Port.Path)
+	}
+	return err
+}

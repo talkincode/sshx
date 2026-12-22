@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-22
+
+### Added
+
+- Local `sshx console` serial discovery, USB-aware aliases, bounded capture,
+  literal matching and single requests with text, fixed-size or length-prefixed
+  replies. Includes offline preview, JSON results, audit metadata and human
+  interactive sessions on macOS and Linux.
+
 ### Changed
 
 - Use documentation addresses in the source bind, jump host and staging
@@ -1017,7 +1026,8 @@ diagnostics).
 - CI/CD workflow and automated release process
 - Tag creation script
 
-[Unreleased]: https://github.com/talkincode/sshx/compare/v0.26.0...HEAD
+[Unreleased]: https://github.com/talkincode/sshx/compare/v0.27.0...HEAD
+[0.27.0]: https://github.com/talkincode/sshx/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/talkincode/sshx/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/talkincode/sshx/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/talkincode/sshx/compare/v0.23.0...v0.24.0

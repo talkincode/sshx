@@ -979,3 +979,27 @@ MCP Server (stdio):
   no resident state, no connection pool. Tools map 1:1 to CLI verbs and return
   the same versioned JSON, and password management is never exposed as a tool.
 `
+
+const usageConsole = `
+Local Serial Console:
+  sshx console list [--json]
+  sshx console add board --serial=/dev/ttyUSB0 [--baud=115200] [--framing=8N1]
+  sshx console remove board
+  sshx console capture board [--duration=10s] [--format=text|hex|raw]
+  sshx console expect board --match=READY [--timeout=10s]
+  sshx console request modem --send=AT --eol=cr --until=OK [--timeout=10s]
+  sshx console request board --send-hex=0102 --read-bytes=8 --format=hex
+  sshx console open board                 interactive macOS/Linux TTY, Ctrl+] exits
+
+  Use a saved name or --serial=PATH (COMn on Windows) for I/O. USB aliases
+  follow a unique serial + interface when available. Others bind by path.
+  --baud and --framing override defaults for one call. No flow control.
+  capture/expect/request accept --format and --max-bytes=1048576 (max 16 MiB).
+  Use hex for binary JSON. raw requires redirected stdout without --json.
+  request sends once. --eol=none|cr|lf|crlf defaults to none for --send.
+  Stop on --until=TEXT, --read-bytes=N or --length-prefix=u16le|u16be|u32le|u32be.
+  A length excludes the prefix. Output includes it. A match is not device ACK.
+  --dry-run does not enumerate, open, write or audit. --json except open.
+  --quiet, --no-audit, --audit-output=DIR. No SSH or credential options.
+  Opening a port may reset some boards. Never put secrets on the command line.
+`

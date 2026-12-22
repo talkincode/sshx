@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/talkincode/sshx/internal/console"
 	"github.com/talkincode/sshx/internal/runtimepath"
 	"github.com/talkincode/sshx/internal/sshclient"
 )
@@ -84,8 +85,9 @@ func (h HostConfig) ForSave() HostConfig {
 
 // Settings represents the user-level configuration
 type Settings struct {
-	Key   string       `json:"key,omitempty"` // Default SSH key path (e.g., ~/.ssh/id_rsa)
-	Hosts []HostConfig `json:"hosts"`         // List of configured hosts
+	Consoles []console.Profile `json:"consoles,omitempty"`
+	Key      string            `json:"key,omitempty"` // Default SSH key path (e.g., ~/.ssh/id_rsa)
+	Hosts    []HostConfig      `json:"hosts"`         // List of configured hosts
 }
 
 // GetSettingsPath returns the path to the settings file
