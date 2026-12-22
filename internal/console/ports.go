@@ -1,4 +1,4 @@
-// Package console manages local serial sessions. Discovery never opens a tty.
+// Package console manages local and SSH serial sessions. Discovery never opens a tty.
 package console
 
 import (
@@ -27,6 +27,7 @@ type Port struct {
 }
 
 type Profile struct {
+	On      string `json:"on,omitempty"`
 	Name    string `json:"name,omitempty"`
 	Port    Port   `json:"port"`
 	Baud    int    `json:"baud"`
@@ -72,4 +73,25 @@ func (p Profile) Validate() error {
 		return errors.New("use 7 or 8 data bits, N/E/O parity and 1 or 2 stop bits, e.g. 8N1")
 	}
 	return nil
+}
+
+// Select binds an explicit path once, or follows the saved identity. Check
+// uniqueness when saving so a new alias is usable on the next invocation.
+func (p *Profile) Select(ports []Port, action string) (int, error) {
+	if p.Name == "" || action == "add" {
+		i := slices.IndexFunc(ports, func(v Port) bool { return v.Path == p.Port.Path })
+		if i < 0 {
+			return -1, ErrMissing
+		}
+		p.Port = ports[i]
+		if action != "add" {
+			return i, nil
+		}
+	}
+	v, err := p.Port.Resolve(ports)
+	if err != nil {
+		return -1, err
+	}
+	p.Port = v
+	return slices.Index(ports, v), nil
 }

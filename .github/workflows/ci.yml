@@ -12,7 +12,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # Test Intel on pull requests and Apple Silicon on branch pushes.
+        os:
+          - ubuntu-latest
+          - ${{ github.event_name == 'pull_request' && 'macos-26-intel' || 'macos-latest' }}
         go: ["1.26.12"]
 
     steps:
@@ -104,7 +107,10 @@ jobs:
     strategy:
       matrix:
         # Native sudo tests exercise the sudoers timestamp_type setting on sudo.ws.
-        os: [ubuntu-24.04, macos-latest]
+        # Test Intel on pull requests and Apple Silicon on branch pushes.
+        os:
+          - ubuntu-24.04
+          - ${{ github.event_name == 'pull_request' && 'macos-26-intel' || 'macos-latest' }}
 
     steps:
       - name: Checkout code

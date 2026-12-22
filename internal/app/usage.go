@@ -63,7 +63,7 @@ func usageSections() []usageSection {
 		{title: "Guarded File Apply", verb: "apply", summary: "Replace one remote file with a precondition, backup, verified publication, and optional private sudo stage directory.", text: usageApply},
 		{title: "Remote File Verification", verb: "file", summary: "Read a remote file digest and compare it with the before and expected digests on a new SFTP connection.", text: usageFileVerify},
 		{title: "Text Dissection", verb: "", summary: "", text: usageText},
-		{title: "Local Serial Console", verb: "console", summary: "Manage local serial ports and run bounded serial exchanges.", text: usageConsole},
+		{title: "Serial Console", verb: "console", summary: "Use serial ports locally or over a configured SSH host.", text: usageConsole},
 		{title: "Interactive Login", verb: "login", summary: "Open one human interactive TTY session on a host already known to sshx.", text: usageLogin},
 		{title: "Plugin Management", verb: "plugin", summary: "Install, create, list, validate, trust, and remove local inspection plugins.", text: usagePlugin},
 		{title: "Agent Skill Installation", verb: "skill", summary: "Install or update the sshx Agent skill embedded in the binary.", text: usageSkill},

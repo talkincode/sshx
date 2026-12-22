@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-22
+
+### Added
+
+- Serial over SSH for `sshx console`. List ports on a configured Linux or
+  macOS host, bind aliases with `--on=HOST`, and use the same bounded reads,
+  requests and interactive terminal over SSH. The remote helper runs once
+  using Python 3. A lost write acknowledgement reports `write_state=unknown`.
+
 ## [0.27.0] - 2026-12-22
 
 ### Added
@@ -1026,7 +1035,8 @@ diagnostics).
 - CI/CD workflow and automated release process
 - Tag creation script
 
-[Unreleased]: https://github.com/talkincode/sshx/compare/v0.27.0...HEAD
+[Unreleased]: https://github.com/talkincode/sshx/compare/v0.28.0...HEAD
+[0.28.0]: https://github.com/talkincode/sshx/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/talkincode/sshx/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/talkincode/sshx/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/talkincode/sshx/compare/v0.24.0...v0.25.0

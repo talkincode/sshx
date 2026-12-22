@@ -12,6 +12,10 @@ func TestConsoleOptions(t *testing.T) {
 	for _, tc := range []string{
 		"open board --json",
 		"list --serial=COM1",
+		"list -h=lab --on=other",
+		"list --on=",
+		"capture board --on=lab --host=lab",
+		"remove board --on=lab",
 		"capture board --serial=COM1",
 		"capture board --duration=0s",
 		"capture board --format=raw --json",
