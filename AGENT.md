@@ -122,6 +122,11 @@ management are also excluded from MCP. The frozen v1 schemas, exit codes, `error
 values, and compatibility policy are documented in
 [docs/contract.md](docs/contract.md).
 
+`sshx console` also supports local serial devices. Keep console aliases separate
+from SSH targets. Discovery and preview never open serial devices. Capture and
+expect never send data. A request owns one bounded exchange with no retries.
+Interactive open is human-only. Keep payloads out of audit events.
+
 **Convergence test:** name the repeated remote decision, failure or verification
 step the new feature handles, and how a caller can observe the result. Prefer
 existing verbs when their plan, risk and output contracts fit. A new action

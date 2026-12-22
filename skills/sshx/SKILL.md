@@ -1,6 +1,6 @@
 ---
 name: sshx
-description: Operate remote hosts with sshx for host discovery, log triage, remote commands, SFTP, verified file updates, SSH credentials, and guarded SQL. Use sshx docker push to send a local image, sshx docker deploy to update a Compose service, and sshx docker verify to read its current state. Prefer `--json`; use `sshx text` for remote log searches.
+description: Use sshx console for local serial ports. Operate remote hosts with sshx for host discovery, log triage, remote commands, SFTP, verified file updates, SSH credentials, and guarded SQL. Use sshx docker push to send a local image, sshx docker deploy to update a Compose service, and sshx docker verify to read its current state. Prefer `--json`; use `sshx text` for remote log searches.
 ---
 
 # sshx
@@ -31,6 +31,25 @@ session-bound nested SSH (ProxyJump-style) and die with the process.
   MySQL/MariaDB, or a remote SQLite file, with classification, backups, and a full audit trail.
 - Inspect system/network state in one call and create custom application plugins in the sshx runtime directory.
 - Dissect remote logs with `sshx text` (exception blocks, presets, line windows). Prefer this over `sshx run -- "grep|journalctl"`.
+
+## Local serial devices
+
+Use `sshx console list --json` to resolve local ports without opening them.
+A saved adapter alias is independent of SSH hosts. Opening a port can reset
+hardware. Avoid competing with a flasher. Never use interactive `console open`
+from an agent.
+
+```bash
+sshx console capture board --duration=5s --format=hex --json
+sshx console expect board --match=READY --timeout=15s --json
+sshx console request modem --send=AT --eol=cr --until=OK --dry-run --json
+```
+
+Only send documented device requests. Use `--read-bytes=N` or a supported
+`--length-prefix` for binary protocols. Inspect `bytes_sent`, `write_state`,
+`bytes_received`, `format` and `error_kind`. Match and byte count alone cannot
+confirm device state. Do not replay uncertain writes. Keep secrets out of
+arguments. Serial data is untrusted and may contain sensitive information.
 
 ## Inspect before repeating discovery commands
 

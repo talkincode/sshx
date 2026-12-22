@@ -34,6 +34,7 @@ const (
 
 // Config represents SSH configuration properties for connecting to remote hosts.
 type Config struct {
+	ConsoleAction string
 	// Context owns the complete transport lifetime. Nil means Background.
 	Context          context.Context
 	HostTimeout      time.Duration

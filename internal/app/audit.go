@@ -52,8 +52,12 @@ type auditEvent struct {
 	OS            string `json:"os"`
 	Arch          string `json:"arch"`
 
-	Mode   string `json:"mode"`
-	Action string `json:"action,omitempty"`
+	Mode        string `json:"mode"`
+	ConsolePort string `json:"console_port,omitempty"`
+	ConsoleName string `json:"console_name,omitempty"`
+	ConsoleTX   int    `json:"console_bytes_sent,omitempty"`
+	ConsoleRX   int    `json:"console_bytes_received,omitempty"`
+	Action      string `json:"action,omitempty"`
 
 	HostInput          string     `json:"host_input,omitempty"`
 	HostResolved       string     `json:"host_resolved,omitempty"`
@@ -723,6 +727,8 @@ func expandHome(path string) (string, error) {
 
 func auditAction(config *sshclient.Config) string {
 	switch config.Mode {
+	case "console":
+		return config.ConsoleAction
 	case "ros":
 		return config.ROSAction
 	case "ssh":

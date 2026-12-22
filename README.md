@@ -265,6 +265,53 @@ sshx -h=192.168.1.100 -u=root "sudo df -h"
 sshx --transfer=192.168.1.100:/var/log/app.log --to=192.168.1.101:/backup/app.log
 ```
 
+## Local serial console
+
+Use a path returned by `sshx console list` on macOS, Linux or Windows.
+Discovery reads OS metadata without opening the ports. On macOS it uses
+`/usr/sbin/ioreg`. Local aliases live in `settings.json` under `consoles`,
+separate from SSH hosts. USB bindings follow the adapter by VID, PID, serial
+number and interface when available. Ambiguous or changed identities fail.
+Without a serial number the path must also match. This identifies an adapter,
+not necessarily the board wired to it.
+
+```bash
+sshx console list --json
+sshx console add board --serial=/dev/ttyUSB0 --baud=115200 --framing=8N1
+sshx console capture board --duration=5s --json
+sshx console expect board --match=READY --timeout=20s --json
+sshx console capture board --duration=3s --format=raw > capture.bin
+sshx console open board
+sshx console remove board
+```
+
+For one call replace the alias with `--serial=PATH` (e.g. `COM3` on Windows).
+Defaults are 115200, 8N1 and no flow control. `open` requires a human TTY
+on macOS/Linux. Press Ctrl+] to exit. `capture` and `expect` send no payload.
+Drivers may toggle control lines on open and reset hardware. Close other
+monitors first. Serial access is exclusive where supported.
+
+Only use requests defined by the device protocol. The examples below assume
+an AT modem and a binary test fixture. No terminator is appended by default.
+
+```bash
+sshx console request modem --send=AT --eol=cr --until=OK --timeout=2s --json
+sshx console request fixture --send-hex=0102 --read-bytes=6 --format=hex --json
+sshx console request fixture --send-hex=0102 --length-prefix=u32le --format=hex --dry-run --json
+```
+
+`sshx.console.v1` reports the resolved profile, byte counts and captured data.
+`write_state=sent` means the driver accepted the bytes. Verify the device
+reply independently. A text match can occur in an echo or a partial frame.
+A 16/32-bit length prefix excludes its own width and is included in output.
+The default receive limit is 1 MiB (16 MiB maximum). The default I/O window
+is 10 seconds after opening. A quiet capture can succeed with zero bytes.
+An unmet condition, disconnect or exhausted byte budget fails with partial
+data preserved. Check `error_kind` and `bytes_sent` before any further action.
+There is no reconnect or retry. Use hex for binary JSON. Invalid UTF-8
+falls back to hex. Raw output requires redirection without JSON.
+Audit excludes payloads. Keep secrets out of argv. See `sshx console --help`.
+
 ## Agent / Scripting Mode
 
 `sshx` is designed to be driven by scripts and AI agents, not just humans. The

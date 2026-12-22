@@ -202,7 +202,11 @@ func TestPrintVerbUsage(t *testing.T) {
 			}))
 			require.NoError(t, printErr)
 			require.Contains(t, output, "sshx "+verb+" — ")
-			require.Contains(t, output, "SSH Options:")
+			if verb == "console" {
+				require.NotContains(t, output, "SSH Options:")
+			} else {
+				require.Contains(t, output, "SSH Options:")
+			}
 			require.Contains(t, output, "sshx "+verb+" --help --json")
 			for _, section := range usageSections() {
 				if section.verb == verb {

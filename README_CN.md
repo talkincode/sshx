@@ -264,6 +264,46 @@ sshx --host-import
 sshx --transfer=192.168.1.100:/var/log/app.log --to=192.168.1.101:/backup/app.log
 ```
 
+## 本地串口
+
+支持 macOS、Linux 和 Windows。先用 `list` 查看实际路径，枚举期间不打开串口。
+macOS 使用系统自带的 `/usr/sbin/ioreg`。别名保存在 `settings.json` 的
+`consoles` 中，与 SSH 主机独立。USB 优先匹配 VID、PID、序列号和可用的接口号，
+缺少序列号时还要求路径一致。身份发生变化或匹配多个端口时拒绝连接。
+USB 信息只能识别转接器，不能证明线缆另一端的设备身份。
+
+```bash
+sshx console list --json
+sshx console add board --serial=/dev/ttyUSB0 --baud=115200 --framing=8N1
+sshx console capture board --duration=5s --json
+sshx console expect board --match=READY --timeout=20s --json
+sshx console capture board --duration=3s --format=raw > capture.bin
+sshx console open board
+sshx console remove board
+```
+
+一次性使用可把别名换为 `--serial=路径`，例如 Windows 的 `--serial=COM3`。
+默认 115200、8N1、无流控。交互模式 `open` 仅供 macOS/Linux 人工终端使用，
+按 Ctrl+] 退出。`capture` 和 `expect` 不发送数据。打开串口时驱动可能改变
+控制线并触发复位。请先关闭其他串口工具，系统支持时会申请独占。
+
+以下请求仅演示已知 AT 模组和二进制测试设备。按实际协议选择发送内容，默认不加换行。
+
+```bash
+sshx console request modem --send=AT --eol=cr --until=OK --timeout=2s --json
+sshx console request fixture --send-hex=0102 --read-bytes=6 --format=hex --json
+sshx console request fixture --send-hex=0102 --length-prefix=u32le --format=hex --dry-run --json
+```
+
+`sshx.console.v1` 提供实际端口参数、收发字节数和数据。`write_state=sent`
+只说明驱动接受了写入。文本可能命中回显或半帧，需要按设备协议核验回复。
+长度前缀表示后续载荷长度，返回值保留前缀。默认接收上限 1 MiB，最大 16 MiB。
+默认收发窗口为开口后 10 秒。静默采集可以成功返回 0 字节。
+条件未满足、断线或达到接收上限时返回失败并保留已收数据。
+结合 `error_kind` 和 `bytes_sent` 判断后续操作，不自动重连或重发。
+二进制 JSON 建议使用 hex，无效 UTF-8 自动转 hex。raw 需重定向且不能配合 JSON。
+审计不记录收发内容，勿在命令行传入秘密。详见 `sshx console --help`。
+
 ## Agent / 脚本模式
 
 `sshx` 不仅面向人类终端，也专为脚本和 AI agent 调用而设计，命令执行路径提供稳定、可被机器解析的契约。

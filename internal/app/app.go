@@ -152,6 +152,10 @@ func RunContext(ctx context.Context, args []string) (err error) {
 		defer cancel()
 	}
 
+	if config.Mode == "console" {
+		return handleConsole(config, audit, args[2:])
+	}
+
 	// Canonical multi-host / script execution contract.
 	if config.Mode == "run" {
 		return HandleRun(config, audit)
