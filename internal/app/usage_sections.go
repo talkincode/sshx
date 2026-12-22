@@ -981,8 +981,11 @@ MCP Server (stdio):
 `
 
 const usageConsole = `
-Local Serial Console:
-  sshx console list [--json]
+Serial Console:
+  sshx console list [-h=HOST] [--json]
+  sshx console add lab-board --on=lab --serial=/dev/ttyUSB0
+  sshx console capture lab-board --duration=5s --json
+  sshx console expect --on=lab --serial=/dev/ttyUSB0 --match=READY
   sshx console add board --serial=/dev/ttyUSB0 [--baud=115200] [--framing=8N1]
   sshx console remove board
   sshx console capture board [--duration=10s] [--format=text|hex|raw]
@@ -991,6 +994,11 @@ Local Serial Console:
   sshx console request board --send-hex=0102 --read-bytes=8 --format=hex
   sshx console open board                 interactive macOS/Linux TTY, Ctrl+] exits
 
+  --on=HOST, -h=HOST or --host=HOST selects a configured sshx host.
+  Remote ports require Linux or macOS, Python 3 and tty access over SSH.
+  list defaults to local ports. add stores the host with the alias.
+  A saved host cannot be overridden. remove only edits local settings.
+  If write_state=unknown, verify device state before another request.
   Use a saved name or --serial=PATH (COMn on Windows) for I/O. USB aliases
   follow a unique serial + interface when available. Others bind by path.
   --baud and --framing override defaults for one call. No flow control.
@@ -1000,6 +1008,6 @@ Local Serial Console:
   Stop on --until=TEXT, --read-bytes=N or --length-prefix=u16le|u16be|u32le|u32be.
   A length excludes the prefix. Output includes it. A match is not device ACK.
   --dry-run does not enumerate, open, write or audit. --json except open.
-  --quiet, --no-audit, --audit-output=DIR. No SSH or credential options.
+  --quiet, --no-audit, --audit-output=DIR. SSH settings come from inventory.
   Opening a port may reset some boards. Never put secrets on the command line.
 `

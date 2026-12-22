@@ -52,12 +52,13 @@ type auditEvent struct {
 	OS            string `json:"os"`
 	Arch          string `json:"arch"`
 
-	Mode        string `json:"mode"`
-	ConsolePort string `json:"console_port,omitempty"`
-	ConsoleName string `json:"console_name,omitempty"`
-	ConsoleTX   int    `json:"console_bytes_sent,omitempty"`
-	ConsoleRX   int    `json:"console_bytes_received,omitempty"`
-	Action      string `json:"action,omitempty"`
+	Mode              string `json:"mode"`
+	ConsolePort       string `json:"console_port,omitempty"`
+	ConsoleName       string `json:"console_name,omitempty"`
+	ConsoleWriteState string `json:"console_write_state,omitempty"`
+	ConsoleTX         int    `json:"console_bytes_sent,omitempty"`
+	ConsoleRX         int    `json:"console_bytes_received,omitempty"`
+	Action            string `json:"action,omitempty"`
 
 	HostInput          string     `json:"host_input,omitempty"`
 	HostResolved       string     `json:"host_resolved,omitempty"`
@@ -480,7 +481,7 @@ func (r *auditRecorder) refresh(config *sshclient.Config) {
 	if r.event.ExecutionID == "" {
 		r.event.ExecutionID = config.ExecutionID
 	}
-	if r.event.Risk == "" {
+	if r.event.Risk == "" || config.Mode == "console" {
 		r.event.Risk = execution.Risk(config.Risk)
 		if risk, effects, local := auditLocalManagementEffects(config); local && r.event.Risk == "" {
 			r.event.Risk, r.event.Effects = risk, effects
@@ -799,6 +800,16 @@ func auditWouldReadSecret(config *sshclient.Config) bool {
 		return config.DockerUseSudo && config.SudoKey != ""
 	case "text":
 		return config.TextUseSudo && config.SudoKey != ""
+	case "console":
+		if config.SSHPasswordKey != "" {
+			return true
+		}
+		for _, hop := range config.JumpChain {
+			if hop.SSHPasswordKey != "" {
+				return true
+			}
+		}
+		return false
 	case "login":
 		return config.SSHPasswordKey != ""
 	default:
@@ -812,11 +823,16 @@ func auditWouldWriteLocalState(config *sshclient.Config) bool {
 }
 
 func auditLocalManagementEffects(config *sshclient.Config) (execution.Risk, execution.Effects, bool) {
+	if config.Mode == "console" && auditWouldMutateRemote(config) {
+		return execution.RiskMutation, execution.Effects{RemoteWrite: true}, true
+	}
 	return execution.ClassifyLocalRisk(config.Mode, auditAction(config))
 }
 
 func auditWouldMutateRemote(config *sshclient.Config) bool {
 	switch config.Mode {
+	case "console":
+		return config.HostAlias != "" && (config.ConsoleAction == "open" || config.ConsoleAction == "request")
 	case "ros":
 		if p := preparedFrom(config); p != nil {
 			return p.meta.Effects.RemoteWrite

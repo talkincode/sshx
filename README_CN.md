@@ -264,7 +264,7 @@ sshx --host-import
 sshx --transfer=192.168.1.100:/var/log/app.log --to=192.168.1.101:/backup/app.log
 ```
 
-## 本地串口
+## 串口控制台
 
 支持 macOS、Linux 和 Windows。先用 `list` 查看实际路径，枚举期间不打开串口。
 macOS 使用系统自带的 `/usr/sbin/ioreg`。别名保存在 `settings.json` 的
@@ -303,6 +303,30 @@ sshx console request fixture --send-hex=0102 --length-prefix=u32le --format=hex 
 结合 `error_kind` 和 `bytes_sent` 判断后续操作，不自动重连或重发。
 二进制 JSON 建议使用 hex，无效 UTF-8 自动转 hex。raw 需重定向且不能配合 JSON。
 审计不记录收发内容，勿在命令行传入秘密。详见 `sshx console --help`。
+
+### 通过 SSH 操作远程串口
+
+用 `--on=主机名`、`-h=主机名` 或 `--host=主机名` 选择已配置的 sshx 主机。
+远端支持 Linux 和 macOS，需要 SSH 非交互命令能找到 Python 3，且登录用户有串口读写权限。
+每次调用沿用主机的认证、主机密钥校验和跳板设置，在一个无 PTY 的 SSH 会话中运行内置脚本。
+无需在远端安装 sshx、开放新端口或使用 sudo。
+
+```bash
+sshx console list -h=lab --json
+sshx console add lab-board --on=lab --serial=/dev/ttyUSB0 --baud=115200
+sshx console capture lab-board --duration=5s --format=hex --json
+sshx console expect --on=lab --serial=/dev/ttyUSB0 --match=READY --timeout=10s --json
+sshx console open lab-board
+```
+
+`list` 每次只列一台主机的端口和别名，默认列本机。别名全局唯一，在本地保存所属主机名和
+串口身份。`capture`、`expect`、`request` 和 `open` 都可直接使用别名。指定其他主机会报错，
+远端连接失败也不会打开本机同名端口。`remove` 可以离线删除别名。
+加 `--dry-run --json` 可离线确认 `ssh_host` 和 `via`。
+
+若写入确认丢失，结果为 `write_state=unknown`。即使 `bytes_sent` 为零，设备也可能已收到
+数据，请先回读设备状态。SSH 会话结束后脚本释放串口，链路静默中断时，远端连续 30 秒
+未收到客户端心跳或输入也会退出。
 
 ## Agent / 脚本模式
 

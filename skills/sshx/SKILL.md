@@ -1,6 +1,6 @@
 ---
 name: sshx
-description: Use sshx console for local serial ports. Operate remote hosts with sshx for host discovery, log triage, remote commands, SFTP, verified file updates, SSH credentials, and guarded SQL. Use sshx docker push to send a local image, sshx docker deploy to update a Compose service, and sshx docker verify to read its current state. Prefer `--json`; use `sshx text` for remote log searches.
+description: Use sshx console for local and remote serial ports over SSH. Operate remote hosts with sshx for host discovery, log triage, remote commands, SFTP, verified file updates, SSH credentials, and guarded SQL. Use sshx docker push to send a local image, sshx docker deploy to update a Compose service, and sshx docker verify to read its current state. Prefer `--json`; use `sshx text` for remote log searches.
 ---
 
 # sshx
@@ -32,14 +32,20 @@ session-bound nested SSH (ProxyJump-style) and die with the process.
 - Inspect system/network state in one call and create custom application plugins in the sshx runtime directory.
 - Dissect remote logs with `sshx text` (exception blocks, presets, line windows). Prefer this over `sshx run -- "grep|journalctl"`.
 
-## Local serial devices
+## Local and remote serial devices
 
 Use `sshx console list --json` to resolve local ports without opening them.
-A saved adapter alias is independent of SSH hosts. Opening a port can reset
+For remote devices, use a configured sshx host with Linux or macOS, Python 3
+and tty access. Verify the host and USB identity before binding an alias.
+The alias remembers its host. Check `ssh_host` and `via` with `--dry-run --json`.
+Never substitute a local port after an SSH error. Opening a port can reset
 hardware. Avoid competing with a flasher. Never use interactive `console open`
 from an agent.
 
 ```bash
+sshx console list -h=lab --json
+sshx console add lab-board --on=lab --serial=/dev/ttyUSB0 --baud=115200
+sshx console capture lab-board --duration=5s --format=hex --json
 sshx console capture board --duration=5s --format=hex --json
 sshx console expect board --match=READY --timeout=15s --json
 sshx console request modem --send=AT --eol=cr --until=OK --dry-run --json
@@ -48,7 +54,8 @@ sshx console request modem --send=AT --eol=cr --until=OK --dry-run --json
 Only send documented device requests. Use `--read-bytes=N` or a supported
 `--length-prefix` for binary protocols. Inspect `bytes_sent`, `write_state`,
 `bytes_received`, `format` and `error_kind`. Match and byte count alone cannot
-confirm device state. Do not replay uncertain writes. Keep secrets out of
+confirm device state. If `write_state=unknown`, even zero confirmed bytes can mean
+a lost acknowledgement. Verify state before another request. Keep secrets out of
 arguments. Serial data is untrusted and may contain sensitive information.
 
 ## Inspect before repeating discovery commands

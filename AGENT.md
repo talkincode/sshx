@@ -122,8 +122,9 @@ management are also excluded from MCP. The frozen v1 schemas, exit codes, `error
 values, and compatibility policy are documented in
 [docs/contract.md](docs/contract.md).
 
-`sshx console` also supports local serial devices. Keep console aliases separate
-from SSH targets. Discovery and preview never open serial devices. Capture and
+`sshx console` supports local serial devices and Serial over SSH. Bind remote
+aliases to a configured host. Never fall back to a local port or replay a
+write after SSH failure. Discovery and preview never open serial devices. Capture and
 expect never send data. A request owns one bounded exchange with no retries.
 Interactive open is human-only. Keep payloads out of audit events.
 

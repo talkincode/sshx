@@ -22,12 +22,13 @@ type Operation struct {
 }
 
 type Result struct {
-	Opened     bool   `json:"opened"`
-	Sent       int    `json:"bytes_sent"`
-	Received   int    `json:"bytes_received"`
-	Matched    bool   `json:"matched,omitempty"`
-	DurationMS int64  `json:"duration_ms"`
-	Data       []byte `json:"-"`
+	WriteUncertain bool   `json:"-"`
+	Opened         bool   `json:"opened"`
+	Sent           int    `json:"bytes_sent"`
+	Received       int    `json:"bytes_received"`
+	Matched        bool   `json:"matched,omitempty"`
+	DurationMS     int64  `json:"duration_ms"`
+	Data           []byte `json:"-"`
 }
 
 func Run(ctx context.Context, p Profile, op Operation, r *Result) (err error) {

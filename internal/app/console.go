@@ -30,6 +30,7 @@ func isConsoleAction(s string) bool {
 
 type consoleCommand struct {
 	console.Operation
+	On      string
 	Name    string
 	Path    string
 	Format  string
@@ -68,6 +69,13 @@ func parseConsole(args []string, jsonOutput bool) (consoleCommand, error) {
 		}
 	}
 	take := func(k string) string { v := opts[k]; delete(opts, k); return v }
+	if cmd.Action != "remove" {
+		for _, key := range []string{"--on", "-h", "--host"} {
+			if cmd.On == "" {
+				cmd.On = take(key)
+			}
+		}
+	}
 	if cmd.Action != "list" && cmd.Action != "remove" {
 		cmd.Path = take("--serial")
 		if value := take("--baud"); value != "" {
@@ -181,6 +189,9 @@ type consoleAlias struct {
 }
 
 type consoleReply struct {
+	Transport  string           `json:"transport,omitempty"`
+	SSHHost    string           `json:"ssh_host,omitempty"`
+	Via        string           `json:"via,omitempty"`
 	Schema     string           `json:"schema_version"`
 	ID         string           `json:"execution_id"`
 	Action     string           `json:"action"`
@@ -202,37 +213,52 @@ type consoleReply struct {
 	console.Result
 }
 
-func executeConsole(ctx context.Context, cmd consoleCommand, r *consoleReply) error {
+func runSSHConsole(c *sshclient.Config, audit *auditRecorder, s *Settings, p *console.Profile, op console.Operation, r *consoleReply) ([]console.Port, error) {
+	r.Transport, r.SSHHost = "ssh", p.On
+	if audit != nil {
+		audit.event.HostInput = p.On
+	}
+	host, err := GetHost(s, p.On)
+	if err != nil {
+		return nil, err
+	}
+	*c = *buildInventoryConfig(host, s, c)
+	if c.DialTimeout <= 0 {
+		c.DialTimeout = 10 * time.Second
+	}
+	if err = materializeJumpChain(c, s); err != nil {
+		return nil, err
+	}
+	r.Via = c.Via
+	if r.DryRun {
+		return nil, nil
+	}
+	inheritJumpPassword(c)
+	client, err := sshclient.NewSSHClient(c)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		_ = client.Close() //nolint:errcheck // the serial channel is already finished
+		audit.recordPeer(client)
+		audit.recordHops(client)
+	}()
+	if err = client.Connect(); err != nil {
+		return nil, err
+	}
+	return client.SerialConsole(p, op, &r.Result)
+}
+
+func executeConsole(c *sshclient.Config, audit *auditRecorder, cmd consoleCommand, r *consoleReply) error {
 	s, err := LoadSettings()
 	if err != nil {
 		return err
 	}
 	idx := slices.IndexFunc(s.Consoles, func(p console.Profile) bool { return p.Name == cmd.Name })
-	if cmd.Action == "list" {
-		var ports []console.Port
-		if !r.DryRun {
-			ports, err = console.Discover(ctx)
-			if err != nil {
-				return err
-			}
-			r.Ports = &ports
-		}
-		for _, saved := range s.Consoles {
-			alias := consoleAlias{Profile: saved, Status: "unchecked"}
-			if !r.DryRun {
-				current, resolveErr := saved.Port.Resolve(ports)
-				alias.Status = "present"
-				if resolveErr != nil {
-					alias.Status = consoleError(resolveErr, r)
-				}
-				alias.ResolvedPath = current.Path
-			}
-			r.Aliases = append(r.Aliases, alias)
-		}
-		return nil
+	p := console.Profile{On: cmd.On, Name: cmd.Name, Port: console.Port{Path: cmd.Path}, Baud: 115200, Framing: "8N1"}
+	if cmd.Action != "list" {
+		r.Profile = &p
 	}
-	p := console.Profile{Name: cmd.Name, Port: console.Port{Path: cmd.Path}, Baud: 115200, Framing: "8N1"}
-	r.Profile = &p
 	if cmd.Action == "add" {
 		if idx >= 0 {
 			return errors.New("console name already exists")
@@ -242,6 +268,9 @@ func executeConsole(ctx context.Context, cmd consoleCommand, r *consoleReply) er
 			return errors.New("unknown console name")
 		}
 		p = s.Consoles[idx]
+		if cmd.On != "" && cmd.On != p.On {
+			return errors.New("host conflicts with saved console binding")
+		}
 	}
 	if cmd.Action == "remove" {
 		if r.DryRun {
@@ -265,32 +294,46 @@ func executeConsole(ctx context.Context, cmd consoleCommand, r *consoleReply) er
 	r.PlannedTX = len(cmd.Send)
 	r.Prefix, r.Exact, r.MaxBytes = cmd.LengthPrefix, cmd.Exact, cmd.Limit
 	r.Format = cmd.Format
-	if r.DryRun {
+	var ports []console.Port
+	if p.On != "" {
+		ports, err = runSSHConsole(c, audit, s, &p, cmd.Operation, r)
+	} else if !r.DryRun {
+		ports, err = console.Discover(c.Context)
+		if err == nil && cmd.Action != "list" {
+			_, err = p.Select(ports, cmd.Action)
+			if err == nil && cmd.Action != "add" {
+				err = console.Run(c.Context, p, cmd.Operation, &r.Result)
+			}
+		}
+	}
+	if cmd.Action == "list" {
+		if err != nil {
+			return err
+		}
+		if !r.DryRun {
+			r.Ports = &ports
+		}
+		for _, saved := range s.Consoles {
+			if saved.On != p.On {
+				continue
+			}
+			alias := consoleAlias{Profile: saved, Status: "unchecked"}
+			if !r.DryRun {
+				current, resolveErr := saved.Port.Resolve(ports)
+				alias.Status = "present"
+				if resolveErr != nil {
+					alias.Status = consoleError(resolveErr, r)
+				}
+				alias.ResolvedPath = current.Path
+			}
+			r.Aliases = append(r.Aliases, alias)
+		}
 		return nil
 	}
-	ports, err := console.Discover(ctx)
-	if err != nil {
-		return err
-	}
-	if cmd.Path != "" {
-		i := slices.IndexFunc(ports, func(port console.Port) bool { return port.Path == cmd.Path })
-		if i < 0 {
-			return console.ErrMissing
-		}
-		p.Port = ports[i]
-	}
-	if cmd.Path == "" || cmd.Action == "add" {
-		resolved, resolveErr := p.Port.Resolve(ports)
-		if resolveErr != nil {
-			return resolveErr
-		}
-		p.Port = resolved
-	}
-	if cmd.Action == "add" {
+	if cmd.Action == "add" && err == nil && !r.DryRun {
 		s.Consoles = append(s.Consoles, p)
 		return SaveSettings(s)
 	}
-	err = console.Run(ctx, p, cmd.Operation, &r.Result)
 	if r.Format == "text" && !utf8.Valid(r.Data) {
 		r.Format = "hex"
 	}
@@ -305,6 +348,12 @@ func executeConsole(ctx context.Context, cmd consoleCommand, r *consoleReply) er
 
 func consoleError(err error, r *consoleReply) string {
 	switch {
+	case errors.Is(err, console.ErrBridge), errors.Is(err, console.ErrProtocol):
+		return "protocol"
+	case errors.Is(err, console.ErrUnsupported):
+		return "unsupported"
+	case errors.Is(err, console.ErrRemoteIO):
+		return "remote_io"
 	case errors.Is(err, console.ErrBusy):
 		return "busy"
 	case errors.Is(err, console.ErrMissing), errors.Is(err, os.ErrNotExist):
@@ -321,6 +370,8 @@ func consoleError(err error, r *consoleReply) string {
 		return "canceled"
 	case errors.Is(err, os.ErrPermission):
 		return "permission"
+	case r.Transport == "ssh" && classifyError(err) != "error":
+		return classifyError(err)
 	case r.Opened || errors.As(err, new(*os.PathError)):
 		return "local_io"
 	default:
@@ -332,10 +383,13 @@ func handleConsole(c *sshclient.Config, audit *auditRecorder, args []string) err
 	r := consoleReply{Schema: "sshx.console.v1", ID: c.ExecutionID, Action: c.ConsoleAction, DryRun: c.DryRun}
 	cmd, err := parseConsole(args, c.JSONOutput)
 	if err == nil {
-		err = executeConsole(c.Context, cmd, &r)
+		err = executeConsole(c, audit, cmd, &r)
 	}
 	if cmd.Action == "request" && r.PlannedTX > 0 {
 		switch {
+		case r.WriteUncertain:
+			r.WriteState = "unknown"
+			err = fmt.Errorf("remote serial write unconfirmed, verify device state before retrying: %w", err)
 		case r.Sent == 0:
 			r.WriteState = "not_sent"
 		case r.Sent < r.PlannedTX:
@@ -345,6 +399,7 @@ func handleConsole(c *sshclient.Config, audit *auditRecorder, args []string) err
 		}
 	}
 	if audit != nil {
+		audit.event.ConsoleWriteState = r.WriteState
 		audit.event.ConsoleTX = r.Sent
 		audit.event.ConsoleRX = r.Received
 		if r.Profile != nil {

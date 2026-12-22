@@ -970,47 +970,52 @@ func runHostDiagnostics(hostConfig *HostConfig, settings *Settings, baseConfig *
 }
 
 func buildHostTestConfig(hostConfig *HostConfig, settings *Settings, baseConfig *sshclient.Config) *sshclient.Config {
-	testConfig := &sshclient.Config{UseKeyAuth: true}
-	if baseConfig != nil {
-		*testConfig = *baseConfig
-	}
-	testConfig.Host, testConfig.Port, testConfig.User = hostConfig.Host, hostConfig.Port, hostConfig.User
-	testConfig.HostAlias, testConfig.Via = hostConfig.Name, hostConfig.Via
+	testConfig := buildInventoryConfig(hostConfig, settings, baseConfig)
 	if testConfig.DialTimeout <= 0 {
 		testConfig.DialTimeout = hostTestDialTimeout
 	}
 	if testConfig.Timeout <= 0 {
 		testConfig.Timeout = hostTestDialTimeout
 	}
+	return testConfig
+}
+
+func buildInventoryConfig(hostConfig *HostConfig, settings *Settings, baseConfig *sshclient.Config) *sshclient.Config {
+	cfg := &sshclient.Config{UseKeyAuth: true}
+	if baseConfig != nil {
+		*cfg = *baseConfig
+	}
+	cfg.Host, cfg.Port, cfg.User = hostConfig.Host, hostConfig.Port, hostConfig.User
+	cfg.HostAlias, cfg.Via = hostConfig.Name, hostConfig.Via
 	if baseConfig != nil && baseConfig.BindSet {
-		testConfig.Bind = baseConfig.Bind
+		cfg.Bind = baseConfig.Bind
 	} else {
-		testConfig.Bind = hostConfig.Bind
+		cfg.Bind = hostConfig.Bind
 	}
 
-	if testConfig.Port == "" {
-		testConfig.Port = sshclient.DefaultSSHPort
+	if cfg.Port == "" {
+		cfg.Port = sshclient.DefaultSSHPort
 	}
-	if testConfig.User == "" {
-		testConfig.User = sshclient.DefaultSSHUser
+	if cfg.User == "" {
+		cfg.User = sshclient.DefaultSSHUser
 	}
 
-	if !testConfig.UseKeyAuth {
-		testConfig.KeyPath = ""
-	} else if testConfig.KeyPath == "" {
+	if !cfg.UseKeyAuth {
+		cfg.KeyPath = ""
+	} else if cfg.KeyPath == "" {
 		switch {
 		case hostConfig.Key != "":
-			testConfig.KeyPath = hostConfig.Key
+			cfg.KeyPath = hostConfig.Key
 		case settings != nil && settings.Key != "":
-			testConfig.KeyPath = settings.Key
+			cfg.KeyPath = settings.Key
 		}
 	}
 
 	// Only the typed SSH login password key may authorize password auth.
 	// Legacy password_key / sudo_password_key are sudo-only and must not be used here.
-	testConfig.SSHPasswordKey = hostConfig.EffectiveSSHPasswordKey()
+	cfg.SSHPasswordKey = hostConfig.EffectiveSSHPasswordKey()
 
-	return testConfig
+	return cfg
 }
 
 func formatAuthDescription(method sshclient.AuthMethod) string {

@@ -265,7 +265,7 @@ sshx -h=192.168.1.100 -u=root "sudo df -h"
 sshx --transfer=192.168.1.100:/var/log/app.log --to=192.168.1.101:/backup/app.log
 ```
 
-## Local serial console
+## Serial console
 
 Use a path returned by `sshx console list` on macOS, Linux or Windows.
 Discovery reads OS metadata without opening the ports. On macOS it uses
@@ -311,6 +311,33 @@ data preserved. Check `error_kind` and `bytes_sent` before any further action.
 There is no reconnect or retry. Use hex for binary JSON. Invalid UTF-8
 falls back to hex. Raw output requires redirection without JSON.
 Audit excludes payloads. Keep secrets out of argv. See `sshx console --help`.
+
+### Serial over SSH
+
+Choose a configured sshx host with `--on=HOST` (also `-h=HOST` or `--host=HOST`).
+The host needs Linux or macOS, Python 3 in the SSH command path and permission
+to access the tty. One non-PTY SSH session runs the embedded helper in memory.
+It uses the configured authentication, host key verification and jump chain.
+There is no listener, remote installation or sudo.
+
+```bash
+sshx console list -h=lab --json
+sshx console add lab-board --on=lab --serial=/dev/ttyUSB0 --baud=115200
+sshx console capture lab-board --duration=5s --format=hex --json
+sshx console expect --on=lab --serial=/dev/ttyUSB0 --match=READY --timeout=10s --json
+sshx console open lab-board
+```
+
+Each list covers one host, local by default. Names are unique across hosts.
+An alias stores the host name and adapter identity locally. Reuse it for
+`capture`, `expect`, `request` and `open`. A conflicting host fails. Removing
+the alias works offline. Preview with `--dry-run --json` to check `ssh_host`
+and `via` without connecting. Remote failures never fall back to a local port.
+
+If the SSH link fails before the write count is confirmed, `write_state=unknown`
+means the device may have received bytes even when `bytes_sent` is zero.
+Check the device before sending another request. SSH EOF releases the port.
+A 30-second lease bounds idle sessions after silent link loss.
 
 ## Agent / Scripting Mode
 
