@@ -41,10 +41,18 @@ func discover(ctx context.Context) ([]Port, error) {
 		if info, statErr := os.Stat(p.Path); statErr != nil || info.Mode()&os.ModeCharDevice == 0 {
 			continue
 		}
-		dir, _ := filepath.EvalSymlinks(filepath.Join("/sys/class/tty", e.Name(), "device"))
+		dir, linkErr := filepath.EvalSymlinks(filepath.Join("/sys/class/tty", e.Name(), "device"))
+		if linkErr != nil {
+			// A tty may disappear between listing and resolving the device.
+			continue
+		}
 		for ; strings.HasPrefix(dir, "/sys/"); dir = filepath.Dir(dir) {
 			read := func(key string) string {
-				b, _ := os.ReadFile(filepath.Join(dir, key)) // #nosec G304 -- sysfs tty attributes
+				b, readErr := os.ReadFile(filepath.Join(dir, key)) // #nosec G304 -- sysfs tty attributes
+				if readErr != nil {
+					// USB attributes are optional on individual ancestor nodes.
+					return ""
+				}
 				return strings.TrimSpace(string(b))
 			}
 			if iface := read("bInterfaceNumber"); iface != "" {
