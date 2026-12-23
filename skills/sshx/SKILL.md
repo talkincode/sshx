@@ -13,6 +13,14 @@ Check `completion`, `executed` and `verification` in JSON alongside the domain
 fields. On an uncertain write, observe state before deciding whether to retry.
 A serial response marker alone cannot prove a device changed state.
 Use `android wait` for an explicit UI condition. Device verbs are CLI-only.
+For Console and Android, review `--dry-run --json` and check `plan.bindable`
+and `plan.unresolved`. Repeat the reviewed request with
+`--expect-plan="$reviewed_hash"` before any shell `--`. A mismatch stops before
+device access. Review changes before using another hash. Bound serial reads
+and requests need a saved USB serial identity. Interactive open cannot bind.
+Android previews read APK and push files and consume piped `input --stdin`.
+Supply identical bytes again. Protect previews and digests.
+
 SSH jump hosts are session-bound. `sshx login` is human-only.
 
 Credentials use the OS keyring or explicit local vault. SSH connections close

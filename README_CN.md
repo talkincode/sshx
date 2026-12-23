@@ -567,13 +567,15 @@ dry-run 只是本地计划预览。它会说明主机解析、模式/动作、su
 
 ### 绑定审核计划并判断副作用
 
-远端预览增加嵌套 `sshx.plan.v1`、`plan_hash` 和标量 `risk`
+远端、Console 和 Android 预览增加嵌套 `sshx.plan.v1`、`plan_hash` 和标量 `risk`
 （`read|mutation|privileged|destructive`）。审核可绑定的预览后，以相同输入加
 `--expect-plan="$reviewed_hash"` 执行；哈希格式为 `sha256:` 加 64 位小写十六进制。
 command/run、apply、SQL、SFTP、transfer、inspect 均支持；不匹配时在 secret/
 网络操作前拒绝，即使使用 `--force` 也不能绕过。
 
-绑定要求明确 IP、key 认证时可用的公钥 sidecar，以及严格可用的主机信任。
+设备命令先检查 `plan.bindable` 和 `plan.unresolved`。绑定串口读取和请求时，使用保存了 USB 序列号的别名。Android 绑定本地 ADB 端口、设备身份和动作输入。预览会读取 APK、push 源文件和管道输入，执行时需提供相同字节。详见[设备计划绑定](docs/zh/execution-contract.md#设备计划绑定)。
+
+SSH 绑定要求明确 IP、key 认证时可用的公钥 sidecar，以及严格可用的主机信任。
 DNS-only、缺少身份 pin、放宽信任和依赖远端发现的 SQL 身份不能绑定。
 当前哈希包含排序后的整个信任记录快照，因此修改无关 `known_hosts` 记录也会
 保守地使旧计划失效。计划不冻结远端状态。

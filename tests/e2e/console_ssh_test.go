@@ -95,6 +95,7 @@ func TestConsoleOverSSH(t *testing.T) {
 	defer func() { require.NoError(t, master.Close()) }()
 	defer func() { require.NoError(t, slave.Close()) }()
 	f := startSerialFixture(t, serialPTY(t, slave.Name()))
+	f.env["SSH_DISABLE_KEY"] = "1"
 	path := "--serial=" + slave.Name()
 	plan := f.run(t, "", "capture", "--on=lab", path, "--dry-run")
 	require.Equal(t, "edge", plan["via"])
@@ -110,6 +111,29 @@ func TestConsoleOverSSH(t *testing.T) {
 	require.NoError(t, unix.Flock(int(slave.Fd()), unix.LOCK_EX|unix.LOCK_NB))
 	f.run(t, "busy", "capture", "board", "--duration=40ms")
 	require.NoError(t, unix.Flock(int(slave.Fd()), unix.LOCK_UN))
+	preview := f.run(t, "", "request", "board", "--send-hex=48454c4c4f0d", "--length-prefix=u32le", "--max-bytes=7", "--timeout=2000ms", "--dry-run")
+	public := devicePreview(t, preview)
+	require.Equal(t, true, public["bindable"], public)
+	require.Len(t, public["targets"], 2)
+	expected := devicePlanFlag(t, preview)
+	connections := f.jump.connections.Load()
+	for _, option := range []string{"--eol=lf", "--baud=9600", "--framing=8E1", "--timeout=3s", "--max-bytes=8", "--length-prefix=u32be", "--send=OTHER"} {
+		args := []string{"request", "board", "--send=HELLO", "--eol=cr", "--length-prefix=u32le", "--max-bytes=7", "--timeout=2s", expected}
+		for i, v := range args {
+			if strings.SplitN(v, "=", 2)[0] == strings.SplitN(option, "=", 2)[0] {
+				args[i] = option
+				option = ""
+				break
+			}
+		}
+		if option != "" {
+			args = append(args, option)
+		}
+		denied := f.run(t, "plan_mismatch", args...)
+		require.Equal(t, false, denied["opened"])
+		require.Equal(t, "not_sent", denied["write_state"])
+	}
+	require.Equal(t, connections, f.jump.connections.Load())
 	rx := make(chan string, 1)
 	go func() {
 		buf := make([]byte, 6)
@@ -125,7 +149,8 @@ func TestConsoleOverSSH(t *testing.T) {
 			return
 		}
 	}()
-	d := f.run(t, "", "request", "board", "--send=HELLO", "--eol=cr", "--length-prefix=u32le", "--max-bytes=7", "--format=hex", "--timeout=2s")
+	d := f.run(t, "", "request", "board", "--send=HELLO", "--eol=cr", "--length-prefix=u32le", "--max-bytes=7", "--format=hex", "--timeout=2s", expected)
+	require.Equal(t, preview["plan_hash"], d["plan_hash"])
 	require.Equal(t, "HELLO\r", <-rx)
 	require.Equal(t, "03000000ff000a", d["data"])
 	require.Equal(t, "sent", d["write_state"])
@@ -150,6 +175,9 @@ func TestConsoleOverSSH(t *testing.T) {
 	require.NotContains(t, logs.String(), "HELLO")
 	require.NotContains(t, logs.String(), "03000000ff000a")
 	require.NoError(t, os.WriteFile(f.env["SSH_KNOWN_HOSTS"], nil, 0600))
+	connections = f.jump.connections.Load()
+	f.run(t, "plan_mismatch", "request", "board", "--send=HELLO", "--eol=cr", "--length-prefix=u32le", "--max-bytes=7", "--timeout=2s", expected)
+	require.Equal(t, connections, f.jump.connections.Load())
 	before := f.target.connections.Load()
 	f.run(t, "host_key", "list", "-h=lab")
 	f.run(t, "", "remove", "board")

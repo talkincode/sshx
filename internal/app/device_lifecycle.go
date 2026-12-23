@@ -9,16 +9,17 @@ import (
 // Android v1 payloads (including their different exit-code semantics) intact.
 type deviceReply struct {
 	execution.Metadata
-	Schema      string `json:"schema_version"`
-	Action      string `json:"action"`
-	Success     bool   `json:"success"`
-	DryRun      bool   `json:"dry_run"`
-	ErrorKind   string `json:"error_kind,omitempty"`
-	Error       string `json:"error,omitempty"`
-	Status      string `json:"status"`
-	Phase       string `json:"phase"`
-	Completion  string `json:"completion"`
-	AuditStatus string `json:"audit_status"`
+	Plan        *execution.Plan `json:"plan,omitempty"`
+	Schema      string          `json:"schema_version"`
+	Action      string          `json:"action"`
+	Success     bool            `json:"success"`
+	DryRun      bool            `json:"dry_run"`
+	ErrorKind   string          `json:"error_kind,omitempty"`
+	Error       string          `json:"error,omitempty"`
+	Status      string          `json:"status"`
+	Phase       string          `json:"phase"`
+	Completion  string          `json:"completion"`
+	AuditStatus string          `json:"audit_status"`
 }
 
 func newDeviceReply(c *sshclient.Config, schema, action string) deviceReply {

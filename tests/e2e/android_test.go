@@ -54,7 +54,7 @@ case "$1" in
    test) exit 0;;
    *) printf 'M\nPhone\nboard\n15\n35\narm64-v8a\npatch\n';;
   esac;;
- install) test "$2" = -R; echo Success; echo 'Install command complete in 30 ms';;
+ install) test "$2" = -R; test "$(/bin/cat "$3")" = test; echo "$3" >"$HOME/apk-path"; echo Success; echo 'Install command complete in 30 ms';;
  exec-out) printf 'not a PNG';;
  pull) printf 'partial' >"$3";exit 8;;
  logcat) test "$4" = '--pid=111';echo PACKAGE_LOG;;
@@ -75,12 +75,44 @@ esac
 		}
 		return d
 	}
-	run("", "add", "phone", "--adb-port=5501", "--serial=TEST_ID", "--dry-run")
+	add := run("", "add", "phone", "--adb-port=5501", "--serial=TEST_ID", "--dry-run")
+	addHash := devicePlanFlag(t, add)
 	preview := run("", "input", "--serial=TEST_ID", "--adb-port=5501", "--stdin", "--dry-run")
 	assertDeviceLifecycle(t, preview, "skipped", "not_started", false, "unchanged", "not_performed", "disabled")
 	require.NoFileExists(t, filepath.Join(home, "calls"))
 	require.NoDirExists(t, filepath.Join(home, ".sshx", "audit"))
-	run("", "add", "phone", "--adb-port=5501", "--serial=TEST_ID")
+	run("config", "list", "--expect-plan=")
+	run("config", "list", "--expect-plan=bad")
+	run("config", "list", addHash, addHash)
+	run("plan_mismatch", "add", "phone", "--adb-port=5501", "--serial=OTHER", addHash)
+	run("plan_mismatch", "add", "phone", "--adb-port=5502", "--serial=TEST_ID", addHash)
+	require.NoFileExists(t, filepath.Join(home, "calls"))
+	run("", "add", "phone", "--adb-port=5501", "--serial=TEST_ID", addHash)
+	calls := func() string {
+		b, readErr := os.ReadFile(filepath.Join(home, "calls")) // #nosec G304 -- private test fixture.
+		require.NoError(t, readErr)
+		return string(b)
+	}
+	initial := calls()
+	pipe := func(value, flag string, exit int) map[string]any {
+		result := runSSHXBinaryWithStdin(t, testBinary, home, home, []string{"android", "input", "phone", "--json", "--id=PRIVATE_ID", "--stdin", flag}, env, strings.NewReader(value))
+		require.Equal(t, exit, result.exitCode, result.stdout)
+		require.NotContains(t, result.stdout, "PRIVATE_")
+		var d map[string]any
+		require.NoError(t, json.Unmarshal([]byte(result.stdout), &d))
+		return d
+	}
+	planned := pipe("PRIVATE_INPUT", "--dry-run", 0)
+	inputHash := devicePlanFlag(t, planned)
+	denied := pipe("PRIVATE_OTHER", inputHash, 255)
+	require.Equal(t, "plan_mismatch", denied["error_kind"])
+	assertDeviceLifecycle(t, denied, "failed", "not_started", false, "unchanged", "not_performed", "written")
+	run("plan_mismatch", "input", "phone", "--text=PRIVATE_INPUT", "--id=OTHER", inputHash)
+	run("plan_mismatch", "input", "phone", "--text=PRIVATE_INPUT", "--id=PRIVATE_ID", "--package=com.example.app", inputHash)
+	shellPlan := run("", "shell", "phone", "--dry-run", "--", "printf", "--expect-plan=literal")
+	run("plan_mismatch", "shell", "phone", devicePlanFlag(t, shellPlan), "--", "printf", "--expect-plan=other")
+	require.Equal(t, initial, calls())
+	require.Equal(t, planned["plan_hash"], pipe("PRIVATE_INPUT", inputHash, 0)["plan_hash"])
 	run("config", "info", "phone", "--adb-port=5050")
 	missing := run("not_found", "info", "--serial=UNKNOWN", "--adb-port=5501")
 	assertDeviceLifecycle(t, missing, "failed", "not_started", false, "unchanged", "not_performed", "written")
@@ -111,7 +143,20 @@ esac
 	assertDeviceLifecycle(t, failedAudit, "succeeded", "completed", true, "unchanged", "not_required", "failed")
 	require.Equal(t, float64(111), run("", "logcat", "phone", "--package=com.example.app")["pid"])
 	require.NoError(t, os.WriteFile(filepath.Join(home, "sample.apk"), []byte("test"), 0600))
-	run("", "install", "phone", "sample.apk")
+	apk := run("", "install", "phone", "sample.apk", "--dry-run")
+	apkHash := devicePlanFlag(t, apk)
+	initial = calls()
+	run("plan_mismatch", "install", "phone", "sample.apk", "--replace", apkHash)
+	require.NoError(t, os.WriteFile(filepath.Join(home, "sample.apk"), []byte("fake"), 0600))
+	run("plan_mismatch", "install", "phone", "sample.apk", apkHash)
+	require.Equal(t, initial, calls())
+	require.NoError(t, os.WriteFile(filepath.Join(home, "sample.apk"), []byte("test"), 0600))
+	run("", "install", "phone", "sample.apk", apkHash)
+	saved, readErr := os.ReadFile(filepath.Join(home, "apk-path")) // #nosec G304 -- private test fixture.
+	require.NoError(t, readErr)
+	snapshot := strings.TrimSpace(string(saved))
+	require.Equal(t, "sample.apk", filepath.Base(snapshot))
+	require.NoFileExists(t, snapshot)
 	run("protocol", "screenshot", "phone", "--output=screen.png")
 	require.NoFileExists(t, filepath.Join(home, "screen.png"))
 	run("adb_exit", "pull", "phone", "/data/local/tmp/check", "output")
@@ -128,6 +173,7 @@ esac
 		require.NoError(t, readErr)
 		audit.Write(data)
 	}
+	assertDeviceAudit(t, audit.String(), denied)
 	assertDeviceAudit(t, audit.String(), wait)
 	assertDeviceAudit(t, audit.String(), input)
 	assertDeviceAudit(t, audit.String(), missing)

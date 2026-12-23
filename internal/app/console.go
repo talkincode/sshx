@@ -59,6 +59,10 @@ func parseConsole(args []string, jsonOutput bool) (consoleCommand, error) {
 		opts[k] = v
 	}
 	delete(opts, "--audit-output")
+	if err := execution.ValidatePlanHash(opts["--expect-plan"]); err != nil {
+		return cmd, err
+	}
+	delete(opts, "--expect-plan")
 	if len(words) == 0 || !isConsoleAction(words[0]) || len(words) > 2 {
 		return cmd, errors.New("expected console ACTION [NAME], see sshx console --help")
 	}
@@ -228,8 +232,8 @@ func runSSHConsole(c *sshclient.Config, audit *auditRecorder, s *Settings, p *co
 		return nil, err
 	}
 	r.Via = c.Via
-	if r.DryRun {
-		return nil, nil
+	if err = r.admitConsole(c, *p, op); err != nil || r.DryRun {
+		return nil, err
 	}
 	r.Phase = execution.PhaseConnect
 	inheritJumpPassword(c)
@@ -276,8 +280,8 @@ func executeConsole(c *sshclient.Config, audit *auditRecorder, cmd consoleComman
 		}
 	}
 	if cmd.Action == "remove" {
-		if r.DryRun {
-			return nil
+		if err = r.admitConsole(c, p, cmd.Operation); err != nil || r.DryRun {
+			return err
 		}
 		s.Consoles = slices.Delete(s.Consoles, idx, idx+1)
 		r.dispatch(execution.PhasePersist)
@@ -301,7 +305,7 @@ func executeConsole(c *sshclient.Config, audit *auditRecorder, cmd consoleComman
 	var ports []console.Port
 	if p.On != "" {
 		ports, err = runSSHConsole(c, audit, s, &p, cmd.Operation, r)
-	} else if !r.DryRun {
+	} else if err = r.admitConsole(c, p, cmd.Operation); err == nil && !r.DryRun {
 		if cmd.Action == "list" {
 			r.dispatch(execution.PhaseExecute)
 		}
@@ -355,7 +359,10 @@ func executeConsole(c *sshclient.Config, audit *auditRecorder, cmd consoleComman
 }
 
 func consoleError(err error, r *consoleReply) string {
+	var boundary *execution.BoundaryError
 	switch {
+	case errors.As(err, &boundary):
+		return boundary.Kind
 	case errors.Is(err, console.ErrBridge), errors.Is(err, console.ErrProtocol):
 		return "protocol"
 	case errors.Is(err, console.ErrUnsupported):

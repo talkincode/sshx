@@ -34,7 +34,8 @@ func TestConsoleOfflineAndAudit(t *testing.T) {
 	assertDeviceLifecycle(t, plan, "skipped", "not_started", false, "unchanged", "not_performed", "disabled")
 	require.Equal(t, "mutation", plan["risk"])
 	run(0, "add", "other", "--serial=offline", "--dry-run")
-	run(0, "remove", "board", "--dry-run")
+	remove := run(0, "remove", "board", "--dry-run")
+	require.Equal(t, false, devicePreview(t, plan)["bindable"])
 	require.NoDirExists(t, filepath.Join(home, ".sshx", "audit"))
 	read := func() []byte {
 		b, err := os.ReadFile(config) // #nosec G304 -- temporary settings
@@ -46,7 +47,16 @@ func TestConsoleOfflineAndAudit(t *testing.T) {
 	require.Equal(t, "config", bad["error_kind"])
 	run(255, "capture", "board", "--send=TEST_PAYLOAD")
 	run(255, "add", "board", "--serial=offline")
-	removed := run(0, "remove", "board")
+	expected := devicePlanFlag(t, plan)
+	refused := run(255, "request", "board", "--send=TEST_PAYLOAD", "--until=OK", expected)
+	require.Equal(t, "plan_unresolved", refused["error_kind"])
+	require.Equal(t, "not_sent", refused["write_state"])
+	require.Equal(t, "admission", refused["phase"])
+	assertDeviceLifecycle(t, refused, "failed", "not_started", false, "unchanged", "not_performed", "written")
+	require.Equal(t, "plan_mismatch", run(255, "remove", "board", expected)["error_kind"])
+	require.Equal(t, initial, read())
+	removed := run(0, "remove", "board", devicePlanFlag(t, remove))
+	require.Equal(t, remove["plan_hash"], removed["plan_hash"])
 	assertDeviceLifecycle(t, removed, "succeeded", "completed", true, "changed", "not_performed", "written")
 	require.JSONEq(t, `{"hosts":[{"name":"lab","host":"192.0.2.10"}]}`, string(read()))
 	files, err := filepath.Glob(filepath.Join(home, ".sshx", "audit", "*.jsonl"))
@@ -58,6 +68,7 @@ func TestConsoleOfflineAndAudit(t *testing.T) {
 		require.NoError(t, readErr)
 		logs = append(logs, b...)
 	}
+	assertDeviceAudit(t, string(logs), refused)
 	assertDeviceAudit(t, string(logs), removed)
 	assertDeviceAudit(t, string(logs), bad)
 	require.Contains(t, string(logs), `"mode":"console"`)
@@ -75,7 +86,16 @@ func assertDeviceLifecycle(t *testing.T, d map[string]any, status, completion st
 		require.NotEmpty(t, d[key], key)
 	}
 	require.Regexp(t, "^sha256:[a-f0-9]{64}$", d["execution_fingerprint"])
-	require.NotContains(t, d, "plan_hash")
+	require.Regexp(t, "^sha256:[a-f0-9]{64}$", d["plan_hash"])
+	if d["dry_run"] == true {
+		plan := devicePreview(t, d)
+		require.Equal(t, "sshx.plan.v1", plan["schema_version"])
+		for _, k := range []string{"plan_hash", "risk", "effects"} {
+			require.Equal(t, d[k], plan[k])
+		}
+	} else {
+		require.NotContains(t, d, "plan")
+	}
 }
 
 func assertDeviceAudit(t *testing.T, logs string, result map[string]any) {
@@ -88,9 +108,24 @@ func assertDeviceAudit(t *testing.T, logs string, result map[string]any) {
 			continue
 		}
 		matches++
-		for _, key := range []string{"execution_fingerprint", "effects", "risk", "completion", "phase", "executed", "change_state", "verification", "verified", "postconditions", "started_at", "finished_at"} {
+		for _, key := range []string{"plan_hash", "execution_fingerprint", "effects", "risk", "completion", "phase", "executed", "change_state", "verification", "verified", "postconditions", "started_at", "finished_at"} {
 			require.Equal(t, result[key], event[key], key)
 		}
 	}
 	require.Equal(t, 1, matches)
+}
+
+func devicePreview(t *testing.T, result map[string]any) map[string]any {
+	t.Helper()
+	plan, ok := result["plan"].(map[string]any)
+	require.True(t, ok)
+	return plan
+}
+
+func devicePlanFlag(t *testing.T, result map[string]any) string {
+	t.Helper()
+	digest, ok := result["plan_hash"].(string)
+	require.True(t, ok)
+	require.Equal(t, digest, devicePreview(t, result)["plan_hash"])
+	return "--expect-plan=" + digest
 }
