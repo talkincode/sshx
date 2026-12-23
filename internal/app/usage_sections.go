@@ -1011,3 +1011,30 @@ Serial Console:
   --quiet, --no-audit, --audit-output=DIR. SSH settings come from inventory.
   Opening a port may reset some boards. Never put secrets on the command line.
 `
+
+const usageAndroid = `
+Android Debug Bridge:
+  sshx android doctor [--adb-port=5037] [--json]
+  sshx android list [--adb-port=5037] [--json]
+  sshx android add phone --serial=SERIAL [--adb-port=5037]
+  sshx android remove phone
+  sshx android info phone --json
+  sshx android battery phone
+  sshx android shell phone --json -- "getprop ro.build.version.release"
+  sshx android install phone app.apk [--replace]
+  sshx android launch phone com.example.app
+  sshx android logcat phone [--package=com.example.app] [--lines=100 | --duration=5s]
+  sshx android crash phone [--lines=100]
+  sshx android memory phone --package=com.example.app
+  sshx android screenshot phone --output=screen.png
+  sshx android push phone ./input.txt /sdcard/Download/input.txt
+  sshx android pull phone /sdcard/Download/input.txt ./output.txt
+
+  Use an alias or --serial=SERIAL. A saved alias pins the local adb server port.
+  Use one shell string for a script, multiple arguments for literal words.
+  --json, --dry-run, --timeout=30s (2m for file transfers and install),
+  --quiet, --no-audit, --audit-output=DIR. Place flags before --.
+  Shell, memory and log reads accept --max-bytes=1048576 (max 16 MiB).
+  Local outputs must be new files. Push may replace a device file.
+  Dry runs never invoke adb. Audit omits command text, device serial and output.
+`

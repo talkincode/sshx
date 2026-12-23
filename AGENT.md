@@ -128,6 +128,11 @@ write after SSH failure. Discovery and preview never open serial devices. Captur
 expect never send data. A request owns one bounded exchange with no retries.
 Interactive open is human-only. Keep payloads out of audit events.
 
+`sshx android` uses a local platform-tools client. Pin the server port and
+device serial, check saved identity, and never fall back to another phone.
+Keep shell payloads after `--`. Dry runs must not invoke adb. Keep device
+serials, commands, logs and screen content out of the audit trail.
+
 **Convergence test:** name the repeated remote decision, failure or verification
 step the new feature handles, and how a caller can observe the result. Prefer
 existing verbs when their plan, risk and output contracts fit. A new action

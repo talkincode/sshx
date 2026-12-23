@@ -152,6 +152,9 @@ func RunContext(ctx context.Context, args []string) (err error) {
 		defer cancel()
 	}
 
+	if config.Mode == "android" {
+		return handleAndroid(config, audit, args[2:])
+	}
 	if config.Mode == "console" {
 		return handleConsole(config, audit, args[2:])
 	}

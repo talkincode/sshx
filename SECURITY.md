@@ -6,9 +6,9 @@ We take security seriously. The following versions of SSHX are currently support
 
 | Version  | Supported          |
 | -------- | ------------------ |
+| 0.29.x   | :white_check_mark: |
 | 0.28.x   | :white_check_mark: |
-| 0.27.x   | :white_check_mark: |
-| < 0.27.0 | :x:                |
+| < 0.28.0 | :x:                |
 
 Security updates are provided for the latest minor release and the previous
 minor release (N-1). Older lines do not receive patches; please upgrade.

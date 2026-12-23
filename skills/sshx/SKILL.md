@@ -1,6 +1,6 @@
 ---
 name: sshx
-description: Use sshx console for local and remote serial ports over SSH. Operate remote hosts with sshx for host discovery, log triage, remote commands, SFTP, verified file updates, SSH credentials, and guarded SQL. Use sshx docker push to send a local image, sshx docker deploy to update a Compose service, and sshx docker verify to read its current state. Prefer `--json`; use `sshx text` for remote log searches.
+description: Use sshx android for local ADB debugging and sshx console for local or SSH serial ports. Operate remote hosts with sshx for host discovery, log triage, remote commands, SFTP, verified file updates, SSH credentials, and guarded SQL. Use sshx docker push to send a local image, sshx docker deploy to update a Compose service, and sshx docker verify to read its current state. Prefer `--json`; use `sshx text` for remote log searches.
 ---
 
 # sshx
@@ -31,6 +31,29 @@ session-bound nested SSH (ProxyJump-style) and die with the process.
   MySQL/MariaDB, or a remote SQLite file, with classification, backups, and a full audit trail.
 - Inspect system/network state in one call and create custom application plugins in the sshx runtime directory.
 - Dissect remote logs with `sshx text` (exception blocks, presets, line windows). Prefer this over `sshx run -- "grep|journalctl"`.
+
+## Local Android debugging
+
+Run `sshx android doctor --json` and `sshx android list --json`. If the
+expected device appears on another local ADB server, pass `--adb-port=PORT`
+to both list and add. Verify the target before binding its serial. Do not
+restart a shared ADB server to change the selected device.
+
+```bash
+sshx android add phone --serial=SERIAL
+sshx android info phone --json
+sshx android install phone ./app-debug.apk --dry-run --json
+sshx android launch phone com.example.app --json
+sshx android logcat phone --package=com.example.app --duration=5s --json
+sshx android screenshot phone --output=screen.png --json
+sshx android shell phone --json -- "getprop ro.build.version.release"
+```
+
+Use `--replace` only for intended app updates. Check device state before
+retrying a timed-out write. Use an explicit package filter where possible.
+Treat logs, screenshots and shell output as sensitive device data. Keep
+sshx flags before the shell separator. Use `sshx android --help` for memory,
+battery, crash, push and pull options.
 
 ## Local and remote serial devices
 

@@ -202,7 +202,7 @@ func TestPrintVerbUsage(t *testing.T) {
 			}))
 			require.NoError(t, printErr)
 			require.Contains(t, output, "sshx "+verb+" — ")
-			if verb == "console" {
+			if verb == "android" || verb == "console" {
 				require.NotContains(t, output, "SSH Options:")
 			} else {
 				require.Contains(t, output, "SSH Options:")

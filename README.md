@@ -339,6 +339,57 @@ means the device may have received bytes even when `bytes_sent` is zero.
 Check the device before sending another request. SSH EOF releases the port.
 A 30-second lease bounds idle sessions after silent link loss.
 
+## Android devices via local ADB
+
+Install Android SDK Platform-Tools, enable USB debugging and authorize the
+computer on the phone. sshx looks for `adb` on PATH, then under `ANDROID_HOME`
+and `ANDROID_SDK_ROOT`. Use a serial from `list` in place of `SERIAL`.
+
+```bash
+sshx android doctor --json
+sshx android list --json
+sshx android add phone --serial=SERIAL
+sshx android info phone --json
+sshx android shell phone --json -- "getprop ro.build.version.release"
+sshx android install phone ./app-debug.apk --dry-run --json
+sshx android install phone ./app-debug.apk
+sshx android launch phone com.example.app
+sshx android logcat phone --package=com.example.app --duration=5s --json
+sshx android crash phone --lines=50
+sshx android memory phone --package=com.example.app
+sshx android battery phone
+sshx android screenshot phone --output=screen.png
+sshx android push phone ./sample.txt /sdcard/Download/sample.txt
+sshx android pull phone /sdcard/Download/sample.txt ./copy.txt
+sshx android remove phone
+```
+
+Use an alias or `--serial=SERIAL` for every device operation. The local ADB
+server defaults to port 5037. If another tool owns the USB connection,
+`doctor` can report additional local listeners where `lsof` is available.
+Pass the same `--adb-port=PORT` to `list` and `add`. Aliases record this port,
+serial, model and product in `settings.json` under `android_devices`.
+An offline, unauthorized, ambiguous or changed target stops the operation.
+`remove` only deletes the local alias. sshx never selects a different server
+or phone automatically. The Android tools may start their own local ADB server.
+
+`install` requests a fresh install with `-R`. Pass `--replace` to update an app.
+`launch` resolves its launcher activity. For `shell`, put sshx flags before
+`--`. A single argument is a device shell script. Multiple arguments are
+quoted as separate words. Use trusted commands and keep secrets out of argv.
+A timeout can leave a device change unconfirmed. Check before retrying.
+
+`logcat` returns the last 100 lines by default. Choose `--lines=N` or a timed
+stream with `--duration=5s`. A package filter resolves the current main PID
+once. `crash` reads the device-wide crash buffer. Shell, memory and log output
+default to 1 MiB, configurable with `--max-bytes` up to 16 MiB. Local screenshot
+and single-file pull destinations must be new files. Push can overwrite a
+device file. Treat screenshots and logs as private.
+
+`--dry-run` checks arguments and aliases offline. `--json` returns
+`sshx.android.v1` with device state and action-specific output. Audit omits
+serial numbers, commands, logs and screenshot data. See `sshx android --help`.
+
 ## Agent / Scripting Mode
 
 `sshx` is designed to be driven by scripts and AI agents, not just humans. The
