@@ -1,7 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "sshx",
-  "version": "0.31.0",
+  "version": "0.32.0",
   "description": "Agent-Native Execution Toolkit for Hosts and Devices. Run commands over SSH, use local and remote serial ports, and automate Android via local ADB.",
   "author": {
     "name": "talkincode",

@@ -639,14 +639,20 @@ would succeed.
 
 ### Bind review to execution and inspect effects
 
-Remote previews add a nested `sshx.plan.v1` plan, `plan_hash`, and scalar
+Remote, Console and Android previews add a nested `sshx.plan.v1` plan, `plan_hash`, and scalar
 `risk` (`read|mutation|privileged|destructive`). After reviewing a bindable
 preview, repeat the same invocation with `--expect-plan="$reviewed_hash"`.
 The hash must be `sha256:` plus 64 lowercase hex characters. This works for
 command/run, apply, SQL, SFTP, transfer and inspect; mismatch fails before
 secrets or network work, even with `--force`.
 
-Binding needs explicit IP targets, usable public-key sidecars when key auth
+For device commands, check `plan.bindable` and `plan.unresolved` before
+executing. Serial reads and requests need an alias with a USB serial number.
+Android binds the local ADB port, device identity and action inputs. Preview
+reads APKs, push sources and piped UI input. Supply the same bytes again.
+See [device plan binding](docs/execution-contract.md#device-plan-binding).
+
+SSH binding needs explicit IP targets, usable public-key sidecars when key auth
 is enabled, and strict available host trust. DNS-only targets, missing pins,
 relaxed trust and remotely discovered SQL identities cannot be bound.
 The entire sorted trust-record snapshot is hashed, so unrelated `known_hosts`

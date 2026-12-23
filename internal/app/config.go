@@ -358,6 +358,8 @@ func ParseArgs(args []string) *sshclient.Config {
 					break
 				}
 				switch {
+				case strings.HasPrefix(arg, "--expect-plan="):
+					config.ExpectPlan = strings.TrimPrefix(arg, "--expect-plan=")
 				case arg == "--dry-run":
 					config.DryRun = true
 				case arg == "--no-audit":

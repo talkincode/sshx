@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-23
+
+### Added
+
+- Console and Android previews expose `sshx.plan.v1` and support
+  `--expect-plan` before device access. Results and audit events include
+  `plan_hash`. Bound serial I/O requires a saved USB serial identity.
+  Android previews read piped UI input and local APK or push files.
+  Bound uploads use private snapshots.
+
 ## [0.31.0] - 2026-12-23
 
 ### Changed
@@ -1060,7 +1070,8 @@ diagnostics).
 - CI/CD workflow and automated release process
 - Tag creation script
 
-[Unreleased]: https://github.com/talkincode/sshx/compare/v0.31.0...HEAD
+[Unreleased]: https://github.com/talkincode/sshx/compare/v0.32.0...HEAD
+[0.32.0]: https://github.com/talkincode/sshx/compare/v0.31.0...v0.32.0
 [0.31.0]: https://github.com/talkincode/sshx/compare/v0.30.0...v0.31.0
 [0.30.0]: https://github.com/talkincode/sshx/compare/v0.29.0...v0.30.0
 [0.29.0]: https://github.com/talkincode/sshx/compare/v0.28.0...v0.29.0

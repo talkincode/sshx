@@ -143,9 +143,6 @@ func RunContext(ctx context.Context, args []string) (err error) {
 			writeDiagnosticNote(noticeWriter(config), "sshx: warning: failed to write audit event: %v (set SSHX_AUDIT_OUTPUT or --audit-output to a writable directory)\n", auditErr)
 		}
 	}()
-	if config.ExpectPlan != "" && config.Mode != "run" && !remoteOperation(config) {
-		return reportPlanFailure(config, audit, fmt.Errorf("%w: --expect-plan is only supported for noninteractive remote operations", execution.ErrConfig))
-	}
 	if config.GlobalTimeout > 0 {
 		var cancel context.CancelFunc
 		config.Context, cancel = execution.WithScopedTimeout(config.Context, config.GlobalTimeout, "global")
@@ -157,6 +154,10 @@ func RunContext(ctx context.Context, args []string) (err error) {
 	}
 	if config.Mode == "console" {
 		return handleConsole(config, audit, args[2:])
+	}
+
+	if config.ExpectPlan != "" && config.Mode != "run" && !remoteOperation(config) {
+		return reportPlanFailure(config, audit, fmt.Errorf("%w: --expect-plan is only supported for noninteractive remote and device operations", execution.ErrConfig))
 	}
 
 	// Canonical multi-host / script execution contract.

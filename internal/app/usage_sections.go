@@ -209,8 +209,8 @@ Dry-run Plan Preview:
   would succeed.
 
   Bound Plan Admission:
-  Remote command/run/apply/sql/SFTP/transfer/inspect previews add a nested
-  sshx.plan.v1 plan plus plan_hash and risk. Run keeps sshx.request.v1 outside.
+  Remote command/run/apply/sql/SFTP/transfer/inspect and console/android
+  previews include sshx.plan.v1, plan_hash and risk. Run keeps sshx.request.v1 outside.
   Repeat reviewed inputs with --expect-plan=sha256:<64 lowercase hex>.
   Local mismatch fails before secret lookup or network work; --force cannot
   bypass it. Errors: config (format), plan_mismatch, plan_unresolved.
@@ -1010,6 +1010,9 @@ Serial Console:
   Stop on --until=TEXT, --read-bytes=N or --length-prefix=u16le|u16be|u32le|u32be.
   A length excludes the prefix. Output includes it. A match is not device ACK.
   --dry-run does not enumerate, open, write or audit. --json except open.
+  --expect-plan=sha256:... checks the reviewed plan_hash before discovery.
+  Binding capture/expect/request requires a saved USB serial identity.
+  Interactive open cannot bind. Check plan.bindable and plan.unresolved.
   --quiet, --no-audit, --audit-output=DIR. SSH settings come from inventory.
   Opening a port may reset some boards. Never put secrets on the command line.
 `
@@ -1055,5 +1058,7 @@ Android Debug Bridge:
   --quiet, --no-audit, --audit-output=DIR. Place flags before --.
   Shell, memory and log reads accept --max-bytes=1048576 (max 16 MiB).
   Local outputs must be new files. Push may replace a device file.
-  Dry runs never invoke adb. Audit omits command text, device serial and output.
+  Dry runs never invoke adb. They read local APK/push bytes and piped input.
+  --expect-plan=sha256:... checks the reviewed plan_hash before invoking adb.
+  Repeat --stdin with identical bytes. Audit omits command, serial and output.
 `

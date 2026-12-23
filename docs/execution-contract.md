@@ -8,7 +8,7 @@ for evidence and external prerequisites.
 
 ## Review and bind a local plan
 
-Noninteractive command, `run`, `apply`, `sql`, SFTP, transfer, and `inspect`
+Noninteractive command, `run`, `apply`, `sql`, SFTP, transfer, `inspect`, `console` and `android`
 previews expose a nested `plan` with `schema_version: "sshx.plan.v1"`, plus
 `plan_hash` and `risk`. Run previews retain their `sshx.request.v1` envelope.
 
@@ -184,8 +184,45 @@ Use `audit_status` to distinguish `written`, `failed` and `disabled`.
 
 A condition that could not be established stays unknown. Shared postconditions
 contain only a condition kind and status. UI text, selectors and serial bytes
-stay out of that evidence and the audit log. Device previews currently have
-no `--expect-plan` binding. Both device verbs are CLI-only.
+stay out of that evidence and the audit log. Both device verbs are CLI-only.
+
+### Device plan binding
+
+Review each offline preview and save its own `plan_hash` only when
+`plan.bindable=true`. Check `plan.unresolved` otherwise. Pass the reviewed
+hash before the Android shell separator `--`. For example,
+
+```bash
+sshx console capture board --duration=2s --dry-run --json
+sshx console capture board --duration=2s --expect-plan="$board_hash" --json
+
+sshx android wait phone --package=com.example.app --id=status --dry-run --json
+sshx android wait phone --package=com.example.app --id=status --expect-plan="$phone_hash" --json
+```
+
+Device identity and normalized options are in `plan.inputs`. SSH targets and
+ordered jump roles are in `plan.targets`. A mismatch fails at admission before
+port discovery, SSH connection, ADB invocation or settings writes. The result
+and enabled audit record carry the recomputed hash. Only previews include
+the nested plan. Output formatting and audit flags do not affect binding.
+
+- Serial operations bind the saved profile, baud rate, framing, time and byte
+  limits, transmitted bytes after EOL processing, and response condition.
+  Capture, expect and request require a saved USB serial identity. The adapter
+  may move to another path if its identity still resolves uniquely. Interactive
+  open cannot bind. Serial over SSH also requires normal SSH trust and key pins.
+- Android binds the local ADB port, serial digest, saved model/product, package,
+  limits and action inputs. Commands and UI requests (including selectors,
+  text, coordinates and timing) are hashed. Pipe the same bytes to `input
+  --stdin` during preview and execution. A terminal cannot supply a preview.
+  Binding cannot freeze the foreground UI or the contents of a device file.
+- File plans include local and device paths as applicable. Preview reads local
+  APK and push files. Bound execution hashes and sends one private snapshot,
+  then removes it. Alias changes bind the settings path and alias. Console
+  add binds the selected path, with USB metadata discovered at execution.
+
+Protect previews and digests. Existing profile fields can show identifiers,
+and short values may be guessed from a digest.
 
 ## Mutation guarantees are backend-specific
 

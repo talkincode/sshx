@@ -6,7 +6,7 @@
 
 ## 审核并绑定本地计划
 
-非交互 command、`run`、`apply`、`sql`、SFTP、transfer、`inspect` 预览增加
+非交互 command、`run`、`apply`、`sql`、SFTP、transfer、`inspect`、`console`、`android` 预览增加
 嵌套 `plan`（`schema_version: "sshx.plan.v1"`）、`plan_hash` 和 `risk`。
 run 预览仍保留外层 `sshx.request.v1`。
 
@@ -149,7 +149,27 @@ exec 请求尝试后的超时、取消或断连，不能仅因 start 确认丢�
 | 串口写入回执丢失 | `write_state=unknown`、`completion=unknown`、`executed=null`，重试前先查设备状态。 |
 | 已确认收发部分字节后失败 | `completion=partial`，结合 `bytes_sent`、`bytes_received` 和 `write_state` 判断。 |
 
-无法确认的条件保持未知。公共后置条件只记录类型和状态，不把界面文本、选择器或串口载荷放进证据和审计。两个设备命令目前都通过 CLI 调用，尚不支持 `--expect-plan` 绑定。
+无法确认的条件保持未知。公共后置条件只记录类型和状态，不把界面文本、选择器或串口载荷放进证据和审计。两个设备命令目前都通过 CLI 调用。
+
+### 设备计划绑定
+
+逐条审核离线预览。确认 `plan.bindable=true` 后，分别将两条计划的 `plan_hash` 保存为下例中的变量。若不可绑定，请查看 `plan.unresolved`。Android shell 的绑定参数应放在 `--` 前。
+
+```bash
+sshx console capture board --duration=2s --dry-run --json
+sshx console capture board --duration=2s --expect-plan="$board_hash" --json
+
+sshx android wait phone --package=com.example.app --id=status --dry-run --json
+sshx android wait phone --package=com.example.app --id=status --expect-plan="$phone_hash" --json
+```
+
+`plan.inputs` 记录设备身份和规范化参数，`plan.targets` 记录 SSH 主机及有序跳板。计划不匹配时，在枚举串口、连接 SSH、调用 ADB 或写配置前拒绝执行。结果和启用的审计记录包含本次重新计算的哈希，只有预览返回嵌套计划。输出格式和审计选项不影响绑定。
+
+- 串口绑定已保存的配置、波特率、帧格式、超时、字节上限、处理行尾后的发送字节和接收条件。capture、expect、request 需使用带 USB 序列号的别名。适配器换路径后仍须唯一匹配已保存身份。交互式 open 无法绑定。远程串口还须满足 SSH 主机信任和认证身份绑定要求。
+- Android 绑定本地 ADB 端口、序列号摘要、已保存的型号和产品、包名、限制及动作输入。命令和 UI 请求（含选择器、文本、坐标和时间参数）以摘要参与绑定。`input --stdin` 在预览和执行时需分别通过管道或文件提供相同字节。终端上未提供输入时，预览标为不可绑定。计划不冻结前台界面或设备文件内容。
+- 文件操作绑定涉及的本地和设备路径。预览读取 APK 和 push 源文件。绑定执行时，对同一份私有快照计算摘要并发送，结束后清理。增删别名会绑定配置文件路径和别名。串口 add 绑定选定路径，执行时才发现 USB 信息。
+
+请妥善保管预览和摘要。原有 profile 字段可能包含设备标识，短输入也可能通过摘要被猜出。
 
 ## 变更保证依赖后端
 

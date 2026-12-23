@@ -76,6 +76,10 @@ func parseAndroid(args []string) (androidCommand, error) {
 		opts[k] = v
 	}
 	delete(opts, "--audit-output")
+	if err := execution.ValidatePlanHash(opts["--expect-plan"]); err != nil {
+		return c, err
+	}
+	delete(opts, "--expect-plan")
 	if len(words) == 0 || !isAndroidAction(words[0]) {
 		return c, errors.New("expected an Android action, see sshx android --help")
 	}
@@ -271,7 +275,7 @@ type androidReply struct {
 	android.Result
 }
 
-func executeAndroid(ctx context.Context, cmd androidCommand, r *androidReply) error {
+func executeAndroid(c *sshclient.Config, cmd androidCommand, r *androidReply) (resultErr error) {
 	r.Phase = execution.PhaseResolve
 	s, err := LoadSettings()
 	if err != nil {
@@ -302,14 +306,6 @@ func executeAndroid(ctx context.Context, cmd androidCommand, r *androidReply) er
 	if p.Serial != "" {
 		r.Profile = &p
 	}
-	if cmd.Action == "remove" {
-		if r.DryRun {
-			return nil
-		}
-		s.Android = slices.Delete(s.Android, idx, idx+1)
-		r.dispatch(execution.PhasePersist)
-		return SaveSettings(s)
-	}
 	r.Timeout = cmd.Timeout.String()
 	r.Package, r.Replace = cmd.Package, cmd.Replace
 	switch cmd.Action {
@@ -330,23 +326,33 @@ func executeAndroid(ctx context.Context, cmd androidCommand, r *androidReply) er
 		r.MaxBytes = cmd.Limit
 	}
 	list := cmd.Action == "list" || cmd.Action == "doctor"
-	if !list && p.Serial == "" {
+	if !list && cmd.Action != "remove" && p.Serial == "" {
 		return errors.New("missing device serial")
+	}
+	opCtx, cancel := execution.WithScopedTimeout(c.Context, cmd.Timeout, "operation")
+	defer cancel()
+	defer r.ObserveContext(opCtx)
+	cleanup, err := r.admitAndroid(opCtx, c, p, &cmd)
+	if cleanup != nil {
+		defer func() {
+			if cleanupErr := cleanup(); cleanupErr != nil {
+				resultErr = errors.Join(resultErr, android.Fail("local_io", "could not remove Android input snapshot"))
+			}
+		}()
+	}
+	if err != nil {
+		return err
+	}
+	if cmd.Action == "remove" {
+		if r.DryRun {
+			return nil
+		}
+		s.Android = slices.Delete(s.Android, idx, idx+1)
+		r.dispatch(execution.PhasePersist)
+		return SaveSettings(s)
 	}
 	var devices []android.Device
 	if !r.DryRun {
-		opCtx, cancel := execution.WithScopedTimeout(ctx, cmd.Timeout, "operation")
-		defer cancel()
-		defer r.ObserveContext(opCtx)
-		if cmd.Stdin {
-			if st, statErr := os.Stdin.Stat(); statErr != nil || st.Mode()&os.ModeCharDevice != 0 {
-				return errors.New("--stdin requires a pipe or file")
-			}
-			cmd.UI.Value, err = readAndroidStdin(opCtx, os.Stdin)
-			if err != nil {
-				return err
-			}
-		}
 		client, locateErr := android.Locate()
 		if locateErr != nil {
 			return locateErr
@@ -417,7 +423,10 @@ func executeAndroid(ctx context.Context, cmd androidCommand, r *androidReply) er
 
 func androidKind(err error) string {
 	var failure *android.Failure
+	var boundary *execution.BoundaryError
 	switch {
+	case errors.As(err, &boundary):
+		return boundary.Kind
 	case errors.As(err, &failure):
 		return failure.Kind
 	case errors.Is(err, context.DeadlineExceeded):
@@ -436,7 +445,7 @@ func handleAndroid(c *sshclient.Config, audit *auditRecorder, args []string) err
 	r := androidReply{deviceReply: newDeviceReply(c, "sshx.android.v1", c.AndroidAction)}
 	cmd, err := parseAndroid(args)
 	if err == nil {
-		err = executeAndroid(c.Context, cmd, &r)
+		err = executeAndroid(c, cmd, &r)
 	}
 	r.DurationMS = time.Since(start).Milliseconds()
 	if audit != nil {
