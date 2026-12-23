@@ -483,7 +483,7 @@ func (r *auditRecorder) refresh(config *sshclient.Config) {
 	if r.event.ExecutionID == "" {
 		r.event.ExecutionID = config.ExecutionID
 	}
-	if r.event.Risk == "" || config.Mode == "console" {
+	if r.event.Risk == "" || (config.Mode == "console" && r.event.ExecutionFingerprint == "") {
 		r.event.Risk = execution.Risk(config.Risk)
 		if risk, effects, local := auditLocalManagementEffects(config); local && r.event.Risk == "" {
 			r.event.Risk, r.event.Effects = risk, effects

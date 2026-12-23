@@ -83,7 +83,7 @@ func runMCPServerContext(ctx context.Context, transport mcp.Transport) error {
 	defer cancel(nil)
 	server := mcp.NewServer(&mcp.Implementation{
 		Name:    "sshx",
-		Title:   "sshx — agent-native remote execution over SSH",
+		Title:   "sshx — Agent-Native Execution Toolkit for Hosts and Devices",
 		Version: Version,
 	}, nil)
 	// The SDK detaches request contexts from the connection's root context.

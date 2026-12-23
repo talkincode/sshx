@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -30,6 +31,8 @@ func TestConsoleOfflineAndAudit(t *testing.T) {
 	}
 	plan := run(0, "request", "board", "--send=TEST_PAYLOAD", "--until=OK", "--dry-run")
 	require.Equal(t, float64(12), plan["planned_bytes"])
+	assertDeviceLifecycle(t, plan, "skipped", "not_started", false, "unchanged", "not_performed", "disabled")
+	require.Equal(t, "mutation", plan["risk"])
 	run(0, "add", "other", "--serial=offline", "--dry-run")
 	run(0, "remove", "board", "--dry-run")
 	require.NoDirExists(t, filepath.Join(home, ".sshx", "audit"))
@@ -43,7 +46,8 @@ func TestConsoleOfflineAndAudit(t *testing.T) {
 	require.Equal(t, "config", bad["error_kind"])
 	run(255, "capture", "board", "--send=TEST_PAYLOAD")
 	run(255, "add", "board", "--serial=offline")
-	run(0, "remove", "board")
+	removed := run(0, "remove", "board")
+	assertDeviceLifecycle(t, removed, "succeeded", "completed", true, "changed", "not_performed", "written")
 	require.JSONEq(t, `{"hosts":[{"name":"lab","host":"192.0.2.10"}]}`, string(read()))
 	files, err := filepath.Glob(filepath.Join(home, ".sshx", "audit", "*.jsonl"))
 	require.NoError(t, err)
@@ -54,7 +58,39 @@ func TestConsoleOfflineAndAudit(t *testing.T) {
 		require.NoError(t, readErr)
 		logs = append(logs, b...)
 	}
+	assertDeviceAudit(t, string(logs), removed)
+	assertDeviceAudit(t, string(logs), bad)
 	require.Contains(t, string(logs), `"mode":"console"`)
 	require.Contains(t, string(logs), `"action":"request"`)
 	require.NotContains(t, string(logs), "TEST_PAYLOAD")
+}
+
+func assertDeviceLifecycle(t *testing.T, d map[string]any, status, completion string, executed any, change, verification, audit string) {
+	t.Helper()
+	for key, want := range map[string]any{"status": status, "completion": completion, "executed": executed, "change_state": change, "verification": verification, "verified": verification == "passed", "audit_status": audit} {
+		require.Contains(t, d, key)
+		require.Equal(t, want, d[key], key)
+	}
+	for _, key := range []string{"execution_id", "phase", "risk", "effects", "started_at", "finished_at"} {
+		require.NotEmpty(t, d[key], key)
+	}
+	require.Regexp(t, "^sha256:[a-f0-9]{64}$", d["execution_fingerprint"])
+	require.NotContains(t, d, "plan_hash")
+}
+
+func assertDeviceAudit(t *testing.T, logs string, result map[string]any) {
+	t.Helper()
+	matches := 0
+	for _, line := range strings.Split(strings.TrimSpace(logs), "\n") {
+		var event map[string]any
+		require.NoError(t, json.Unmarshal([]byte(line), &event))
+		if event["execution_id"] != result["execution_id"] {
+			continue
+		}
+		matches++
+		for _, key := range []string{"execution_fingerprint", "effects", "risk", "completion", "phase", "executed", "change_state", "verification", "verified", "postconditions", "started_at", "finished_at"} {
+			require.Equal(t, result[key], event[key], key)
+		}
+	}
+	require.Equal(t, 1, matches)
 }

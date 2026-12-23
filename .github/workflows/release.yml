@@ -147,7 +147,7 @@ jobs:
         with:
           name: Release ${{ steps.get_version.outputs.VERSION }}
           body: |
-            ## SSHX - Agent-native remote host execution over SSH
+            ## SSHX - Agent-Native Execution Toolkit for Hosts and Devices
 
             ### 📋 What's Changed
 
@@ -253,7 +253,7 @@ jobs:
 
           cat > tap/Formula/sshx.rb <<EOF
           class Sshx < Formula
-            desc "Agent-native remote host execution over SSH"
+            desc "Agent-Native Execution Toolkit for Hosts and Devices"
             homepage "https://github.com/talkincode/sshx"
             version "${VERSION}"
             license "MIT"

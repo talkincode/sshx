@@ -1,11 +1,14 @@
 package app
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/talkincode/sshx/internal/sshclient"
 )
 
 func TestConsoleOptions(t *testing.T) {
@@ -44,4 +47,40 @@ func TestConsoleOptions(t *testing.T) {
 	require.Equal(t, []byte("AT+MODE=1\r"), c.Send)
 	require.Equal(t, []byte("OK"), c.Match)
 	require.Equal(t, 2*time.Second, c.Timeout)
+}
+
+func TestSerialEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		action                   string
+		sent                     int
+		match                    bool
+		failure                  error
+		completion, verification string
+		verified                 bool
+	}{
+		{"expect", 0, true, nil, "completed", "passed", true},
+		{"request", 4, true, nil, "completed", "protocol_verified", false},
+		{"request", 2, false, context.DeadlineExceeded, "partial", "unknown", false},
+		{"expect", 0, false, context.DeadlineExceeded, "unknown", "unknown", false},
+	} {
+		c := &sshclient.Config{Mode: "console", ConsoleAction: tc.action, Context: t.Context()}
+		r := consoleReply{deviceReply: newDeviceReply(c, "sshx.console.v1", tc.action)}
+		r.Opened, r.Sent, r.Matched = true, tc.sent, tc.match
+		r.observeExchange(true, tc.failure)
+		if tc.failure != nil {
+			r.ErrorKind = consoleError(tc.failure, &r)
+		}
+		r.finish(c, nil, tc.failure)
+		require.Equal(t, tc.completion, r.Completion)
+		require.NotNil(t, r.Executed)
+		require.True(t, *r.Executed)
+		require.Equal(t, tc.verification, r.Verification)
+		require.Equal(t, tc.verified, r.Verified)
+		require.Len(t, r.Postconditions, 1)
+		require.Empty(t, r.Postconditions[0].Observed)
+		require.Empty(t, r.Postconditions[0].Expected)
+		if tc.failure != nil {
+			require.Equal(t, "deadline_exceeded", r.CancellationCause)
+		}
+	}
 }

@@ -5,14 +5,20 @@ description: Use sshx android for local ADB debugging and UI automation. Use ssh
 
 # sshx
 
-`sshx` is a single-binary, cross-platform SSH/SFTP client with a built-in
-OS-keyring (or explicit local-vault) password manager and named-host config.
-Every invocation opens one connection, does its work, and exits — there is no
-daemon, local port forwarding, or SOCKS proxy. Named `via` jump hosts are
-session-bound nested SSH (ProxyJump-style) and die with the process.
-`sshx login` is a human-only TTY session; agents must not use it.
+`sshx` is an **Agent-Native Execution Toolkit for Hosts and Devices**.
+Use SSH/SFTP for hosts, a local serial port or Serial over SSH for hardware,
+and local ADB for Android. Local serial and ADB operations work without an SSH host.
 
-> One command, multiple servers, zero password hassle.
+Check `completion`, `executed` and `verification` in JSON alongside the domain
+fields. On an uncertain write, observe state before deciding whether to retry.
+A serial response marker alone cannot prove a device changed state.
+Use `android wait` for an explicit UI condition. Device verbs are CLI-only.
+SSH jump hosts are session-bound. `sshx login` is human-only.
+
+Credentials use the OS keyring or explicit local vault. SSH connections close
+when the invocation exits. No port forwarding or SOCKS proxy is provided.
+
+> SSH is the channel. X is execution.
 
 ## When to use
 

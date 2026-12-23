@@ -164,6 +164,29 @@ was lost.
 | `timeout` / `cancelled` after admission | Treat remote effects as potentially partial/unknown; transport retryability alone is insufficient |
 | Audit persistence failure after successful execution | Recover audit delivery separately; do not repeat the mutation to create a log |
 
+## Device results
+
+`console` and `android` keep their own v1 JSON documents. Like a single-target
+`run`, each reports `execution_id`, `risk`, `effects`, `status`, `phase`,
+`completion`, `executed`, `change_state`, `verified`, `verification`, timestamps
+and an `execution_fingerprint`. The fingerprint covers shared evidence only.
+Use `audit_status` to distinguish `written`, `failed` and `disabled`.
+
+| Observation | Interpretation |
+| --- | --- |
+| Valid `--dry-run` | Preview succeeded. Execution was skipped, `completion=not_started`, `executed=false`. No audit or device I/O. |
+| Ordinary read such as `android info` | `verification=not_required` and `verified=false`. No additional probe runs. |
+| Successful `android tap` or `console request` | Delivery may succeed while `change_state=unknown`. Check the new state separately. |
+| Successful `android wait` or `console expect` | `verified=true` for this observation. It cannot establish which earlier action caused it. |
+| `console request --until` matches | `verification=protocol_verified`, `verified=false`. The reply contains the marker. Device state remains unconfirmed. |
+| Lost serial write acknowledgement | `write_state=unknown`, `completion=unknown`, `executed=null`. Inspect the device before considering a retry. |
+| Known bytes exchanged before failure | `completion=partial` with positive execution evidence. Check `bytes_sent`, `bytes_received` and `write_state`. |
+
+A condition that could not be established stays unknown. Shared postconditions
+contain only a condition kind and status. UI text, selectors and serial bytes
+stay out of that evidence and the audit log. Device previews currently have
+no `--expect-plan` binding. Both device verbs are CLI-only.
+
 ## Mutation guarantees are backend-specific
 
 **Apply:** a verified no-op can be `unchanged` without a write or backup.

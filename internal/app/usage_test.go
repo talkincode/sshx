@@ -17,7 +17,7 @@ func TestPrintUsage(t *testing.T) {
 
 	// Verify output contains key sections
 	expectedSections := []string{
-		"SSHX — Agent-native remote host execution over SSH",
+		"SSHX — Agent-Native Execution Toolkit for Hosts and Devices",
 		"Usage:",
 		"SSH Options:",
 		"Sudo Auto-fill:",

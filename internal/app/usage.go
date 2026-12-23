@@ -83,7 +83,7 @@ func usageSections() []usageSection {
 
 // PrintUsage prints the global sshx help surface.
 func PrintUsage() {
-	fmt.Printf("\nSSHX — Agent-native remote host execution over SSH\nVersion: %s\n", Version)
+	fmt.Printf("\nSSHX — Agent-Native Execution Toolkit for Hosts and Devices\nVersion: %s\n", Version)
 	for _, section := range usageSections() {
 		fmt.Print(section.text)
 	}

@@ -249,15 +249,7 @@ type androidAlias struct {
 	Status string `json:"status"`
 }
 type androidReply struct {
-	Schema      string            `json:"schema_version"`
-	ID          string            `json:"execution_id"`
-	Action      string            `json:"action"`
-	Success     bool              `json:"success"`
-	DryRun      bool              `json:"dry_run"`
-	Risk        execution.Risk    `json:"risk"`
-	Effects     execution.Effects `json:"effects"`
-	ErrorKind   string            `json:"error_kind,omitempty"`
-	Error       string            `json:"error,omitempty"`
+	deviceReply
 	Port        int               `json:"adb_port,omitempty"`
 	ADB         string            `json:"adb_path,omitempty"`
 	Version     string            `json:"adb_version,omitempty"`
@@ -280,6 +272,7 @@ type androidReply struct {
 }
 
 func executeAndroid(ctx context.Context, cmd androidCommand, r *androidReply) error {
+	r.Phase = execution.PhaseResolve
 	s, err := LoadSettings()
 	if err != nil {
 		return err
@@ -314,6 +307,7 @@ func executeAndroid(ctx context.Context, cmd androidCommand, r *androidReply) er
 			return nil
 		}
 		s.Android = slices.Delete(s.Android, idx, idx+1)
+		r.dispatch(execution.PhasePersist)
 		return SaveSettings(s)
 	}
 	r.Timeout = cmd.Timeout.String()
@@ -341,8 +335,9 @@ func executeAndroid(ctx context.Context, cmd androidCommand, r *androidReply) er
 	}
 	var devices []android.Device
 	if !r.DryRun {
-		opCtx, cancel := context.WithTimeout(ctx, cmd.Timeout)
+		opCtx, cancel := execution.WithScopedTimeout(ctx, cmd.Timeout, "operation")
 		defer cancel()
+		defer r.ObserveContext(opCtx)
 		if cmd.Stdin {
 			if st, statErr := os.Stdin.Stat(); statErr != nil || st.Mode()&os.ModeCharDevice != 0 {
 				return errors.New("--stdin requires a pipe or file")
@@ -358,6 +353,9 @@ func executeAndroid(ctx context.Context, cmd androidCommand, r *androidReply) er
 		}
 		client.Port = p.Port
 		r.ADB = client.Path
+		if list {
+			r.dispatch(execution.PhaseExecute)
+		}
 		if cmd.Action == "doctor" {
 			r.Ports = android.ListeningPorts(opCtx)
 			r.Version, err = client.Version(opCtx)
@@ -380,10 +378,15 @@ func executeAndroid(ctx context.Context, cmd androidCommand, r *androidReply) er
 			if cmd.Action == "add" {
 				p.Model, p.Product = d.Model, d.Product
 				s.Android = append(s.Android, p)
+				r.dispatch(execution.PhasePersist)
 				return SaveSettings(s)
 			}
 			client.Serial = d.Serial
-			return client.Execute(opCtx, cmd.Operation, &r.Result)
+			err = client.Execute(opCtx, cmd.Operation, &r.Result)
+			if r.Dispatched {
+				r.dispatch(execution.PhaseExecute)
+			}
+			return err
 		}
 		r.Devices = &devices
 		if cmd.Action == "doctor" && len(devices) == 0 {
@@ -430,9 +433,8 @@ func androidKind(err error) string {
 
 func handleAndroid(c *sshclient.Config, audit *auditRecorder, args []string) error {
 	start := time.Now()
+	r := androidReply{deviceReply: newDeviceReply(c, "sshx.android.v1", c.AndroidAction)}
 	cmd, err := parseAndroid(args)
-	r := androidReply{Schema: "sshx.android.v1", ID: c.ExecutionID, Action: c.AndroidAction, DryRun: c.DryRun}
-	r.Risk, r.Effects = androidEffects(c.AndroidAction)
 	if err == nil {
 		err = executeAndroid(c.Context, cmd, &r)
 	}
@@ -441,13 +443,22 @@ func handleAndroid(c *sshclient.Config, audit *auditRecorder, args []string) err
 		audit.event.AndroidName = cmd.Name
 		audit.event.AndroidPort = r.Port
 	}
-	r.Success = err == nil
 	if err != nil {
 		r.ErrorKind = androidKind(err)
-		r.Error = err.Error()
-		c.ReportedErrorKind = r.ErrorKind
-		c.ReportedError = "Android operation failed (" + r.ErrorKind + ")"
+		if cmd.UI != nil {
+			switch r.ErrorKind {
+			case "wrong_package", "no_window", "no_match", "ambiguous", "disabled", "protected_field", "not_editable", "not_clickable", "out_of_bounds", "incomplete":
+				r.Completion = execution.CompletionNotStarted
+			}
+		}
 	}
+	if cmd.Action == "wait" {
+		r.observeCondition("android_ui_state", err == nil && r.UI != nil, false)
+	}
+	if r.Path != "" {
+		r.ChangeState = "changed"
+	}
+	r.finish(c, audit, err)
 	if c.JSONOutput || c.DryRun {
 		if encodeErr := encodeJSON(r); encodeErr != nil {
 			return encodeErr
