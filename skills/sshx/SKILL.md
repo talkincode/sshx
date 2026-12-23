@@ -1,6 +1,6 @@
 ---
 name: sshx
-description: Use sshx android for local ADB debugging and sshx console for local or SSH serial ports. Operate remote hosts with sshx for host discovery, log triage, remote commands, SFTP, verified file updates, SSH credentials, and guarded SQL. Use sshx docker push to send a local image, sshx docker deploy to update a Compose service, and sshx docker verify to read its current state. Prefer `--json`; use `sshx text` for remote log searches.
+description: Use sshx android for local ADB debugging and UI automation. Use sshx console for local or SSH serial ports. Operate remote hosts with sshx for host discovery, log triage, remote commands, SFTP, verified file updates, SSH credentials, and guarded SQL. Use sshx docker push to send a local image, sshx docker deploy to update a Compose service, and sshx docker verify to read its current state. Prefer `--json`; use `sshx text` for remote log searches.
 ---
 
 # sshx
@@ -54,6 +54,27 @@ retrying a timed-out write. Use an explicit package filter where possible.
 Treat logs, screenshots and shell output as sensitive device data. Keep
 sshx flags before the shell separator. Use `sshx android --help` for memory,
 battery, crash, push and pull options.
+
+### Android UI automation
+
+Inspect the active window on an unlocked device. Keep the same package
+guard through the sequence. Use visible, unique resource IDs in preference
+to coordinates. Never include personal screen content in reports.
+
+```bash
+sshx android ui phone --package=com.example.app --json
+sshx android tap phone --package=com.example.app --id=message
+printf '%s' 'Hello 世界' | sshx android input phone --package=com.example.app --id=message --stdin
+sshx android tap phone --package=com.example.app --text=Send
+sshx android wait phone --package=com.example.app --id=status --text=Sent --timeout=10s
+sshx android swipe phone --package=com.example.app --direction=up --duration=350ms
+```
+
+Combine `--id`, `--class`, `--desc` and exact `--text` for tap and wait.
+For input, `--text` replaces the field value. Prefer piping UTF-8 with
+`printf` and `--stdin`. Skip password fields. Wait for the expected result
+after a write, e.g. `--state=gone` for a progress indicator. On ambiguity,
+timeout or a package mismatch inspect again before any further action.
 
 ## Local and remote serial devices
 

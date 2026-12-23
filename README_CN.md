@@ -373,6 +373,34 @@ Shell、内存和日志默认最多返回 1 MiB，可用 `--max-bytes` 调至最
 `--dry-run` 离线检查参数和别名。`--json` 输出 `sshx.android.v1`，包含设备状态与操作结果。
 审计省略序列号、命令、日志和截图内容。详见 `sshx android --help`。
 
+### Android 界面自动化
+
+适用于支持 ADB shell 界面自动化的 Android 8 及以上系统。请解锁手机并串行执行命令。
+每次通过本机 ADB 运行临时辅助程序，无需安装 APK、获取 root 或切换输入法。
+
+```bash
+sshx android ui phone --package=com.example.app --json
+sshx android tap phone --package=com.example.app --id=message
+printf '%s' 'Hello 世界' | sshx android input phone --package=com.example.app --id=message --stdin
+sshx android tap phone --package=com.example.app --text=Send
+sshx android wait phone --package=com.example.app --id=status --text=Sent --timeout=10s
+sshx android swipe phone --package=com.example.app --direction=up --duration=350ms
+```
+
+- `ui` 输出缩进控件树。使用 `--json` 时，`ui.nodes` 按先序排列，包含节点索引、
+  父索引（根为 -1）、层级、屏幕像素边界、文本和状态。自绘界面可能没有可访问控件。
+  密码框隐藏文本和描述，其他控件仍可能包含隐私信息。
+- `--id`（短名或完整资源名）、`--text`、`--desc`、`--class` 组合精确匹配。
+  点击需要唯一可见目标，必要时点击其可点击的父控件。也可使用坐标
+  `tap phone 300 600` 和 `swipe phone 400 1500 400 500`。方向表示手指移动方向。
+  `--package` 在操作前检查当前窗口包名。转场或有遮挡时应避免坐标操作。
+- `input` 替换唯一可编辑控件的全部内容，默认使用当前焦点框。三选一使用
+  `--text=内容`、`--clear` 或 `--stdin`（UTF-8，最多 16 KiB，保留换行），拒绝写密码框。
+- 用 `wait` 回读结果，默认超时 10 秒、间隔 `--interval=250ms`。支持
+  `--state=present`（默认）、`gone`、`enabled`、`disabled`、`focused`、
+  `checked`、`unchecked`、`selected`。只传 `--package` 可等待应用进入前台。
+  窗口缺失或包名不符时不会判定控件消失。操作超时后先确认当前界面再决定是否重试。
+
 ## Agent / 脚本模式
 
 `sshx` 不仅面向人类终端，也专为脚本和 AI agent 调用而设计，命令执行路径提供稳定、可被机器解析的契约。

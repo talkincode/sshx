@@ -1030,6 +1030,21 @@ Android Debug Bridge:
   sshx android push phone ./input.txt /sdcard/Download/input.txt
   sshx android pull phone /sdcard/Download/input.txt ./output.txt
 
+  UI automation (Android 8+, active window, optional --package=com.example.app):
+  sshx android ui phone [--json]
+  sshx android tap phone X Y
+  sshx android tap phone --text=Send
+  sshx android input phone [--id=message] (--text=VALUE | --stdin | --clear)
+  sshx android swipe phone X1 Y1 X2 Y2 [--duration=350ms]
+  sshx android swipe phone --direction=up|down|left|right
+  sshx android wait phone --id=status --text=Ready [--timeout=10s] [--interval=250ms]
+
+  Combine exact --id, --desc, --class and --text selectors. For input, --text
+  replaces the contents of one editable control (focused by default). Pipe up
+  to 16 KiB of UTF-8 via --stdin. Wait supports --state=present (default),
+  gone, enabled, disabled, focused, checked, unchecked or selected.
+  Use wait with --package alone to wait until the app is in front.
+
   Use an alias or --serial=SERIAL. A saved alias pins the local adb server port.
   Use one shell string for a script, multiple arguments for literal words.
   --json, --dry-run, --timeout=30s (2m for file transfers and install),

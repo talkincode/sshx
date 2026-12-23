@@ -132,6 +132,11 @@ Interactive open is human-only. Keep payloads out of audit events.
 device serial, check saved identity, and never fall back to another phone.
 Keep shell payloads after `--`. Dry runs must not invoke adb. Keep device
 serials, commands, logs and screen content out of the audit trail.
+UI actions send one JSON request over adb stdin to a temporary shell helper.
+Keep its selectors and input out of shell arguments. After editing
+`internal/android/ui/SshxUi.java`, run `go generate ./internal/android` with a
+JDK and Android SDK Platform 36, Build Tools 36.0.0. Include the rebuilt
+`classes.dex.b64` alongside the source. Normal Go builds use the embedded copy.
 
 **Convergence test:** name the repeated remote decision, failure or verification
 step the new feature handles, and how a caller can observe the result. Prefer
