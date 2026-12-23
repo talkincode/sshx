@@ -350,10 +350,13 @@ func ParseArgs(args []string) *sshclient.Config {
 			return config
 		}
 		switch verb {
-		case "console":
-			config.Mode = "console"
+		case "console", "android":
+			config.Mode = verb
 			config.JSONOutput = jsonOutput
 			for _, arg := range verbArgs {
+				if arg == "--" {
+					break
+				}
 				switch {
 				case arg == "--dry-run":
 					config.DryRun = true
@@ -361,7 +364,9 @@ func ParseArgs(args []string) *sshclient.Config {
 					config.AuditEnabled = false
 				case strings.HasPrefix(arg, "--audit-output="):
 					config.AuditOutput = strings.TrimPrefix(arg, "--audit-output=")
-				case isConsoleAction(arg) && config.ConsoleAction == "":
+				case verb == "android" && isAndroidAction(arg) && config.AndroidAction == "":
+					config.AndroidAction = arg
+				case verb == "console" && isConsoleAction(arg) && config.ConsoleAction == "":
 					config.ConsoleAction = arg
 				}
 			}

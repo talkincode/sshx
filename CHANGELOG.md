@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-23
+
+### Added
+
+- `sshx android` for local ADB diagnostics, explicit device aliases and server
+  ports, Android shell commands, APK installation and launch, bounded logs,
+  memory and battery inspection, screenshots and single-file transfers.
+
 ## [0.28.0] - 2026-12-22
 
 ### Added
@@ -1035,7 +1043,8 @@ diagnostics).
 - CI/CD workflow and automated release process
 - Tag creation script
 
-[Unreleased]: https://github.com/talkincode/sshx/compare/v0.28.0...HEAD
+[Unreleased]: https://github.com/talkincode/sshx/compare/v0.29.0...HEAD
+[0.29.0]: https://github.com/talkincode/sshx/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/talkincode/sshx/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/talkincode/sshx/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/talkincode/sshx/compare/v0.25.0...v0.26.0

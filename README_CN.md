@@ -328,6 +328,51 @@ sshx console open lab-board
 数据，请先回读设备状态。SSH 会话结束后脚本释放串口，链路静默中断时，远端连续 30 秒
 未收到客户端心跳或输入也会退出。
 
+## 通过本机 ADB 调试 Android 设备
+
+安装 Android SDK Platform-Tools，在手机上开启 USB 调试并授权电脑。sshx 依次从
+PATH、`ANDROID_HOME` 和 `ANDROID_SDK_ROOT` 查找 `adb`。将示例中的
+`SERIAL` 换成 `list` 返回的序列号。
+
+```bash
+sshx android doctor --json
+sshx android list --json
+sshx android add phone --serial=SERIAL
+sshx android info phone --json
+sshx android shell phone --json -- "getprop ro.build.version.release"
+sshx android install phone ./app-debug.apk --dry-run --json
+sshx android install phone ./app-debug.apk
+sshx android launch phone com.example.app
+sshx android logcat phone --package=com.example.app --duration=5s --json
+sshx android crash phone --lines=50
+sshx android memory phone --package=com.example.app
+sshx android battery phone
+sshx android screenshot phone --output=screen.png
+sshx android push phone ./sample.txt /sdcard/Download/sample.txt
+sshx android pull phone /sdcard/Download/sample.txt ./copy.txt
+sshx android remove phone
+```
+
+每次操作都要指定别名或 `--serial=序列号`。默认使用本机 5037 端口。如果其他开发工具
+正在使用手机，可以先运行 `doctor`。有 `lsof` 时，它会提示本机其他 ADB 监听端口。
+给 `list` 和 `add` 传入相同的 `--adb-port=端口号` 即可。别名在
+`settings.json` 的 `android_devices` 中保存端口、序列号、机型和产品代号。
+离线、未授权、重复匹配或身份变化都会停止操作，不自动换手机或切换服务。
+`remove` 只删除本地别名。Android 工具可能启动自己的本地 ADB 服务。
+
+`install` 默认要求全新安装，显式传 `--replace` 才允许更新已有应用。
+`launch` 自动解析桌面启动入口。使用 `shell` 时将 sshx 参数放在 `--` 之前。
+分隔符后单个字符串按手机端脚本执行，多个参数按独立字面值传递。只执行可信命令，
+勿在参数中传入秘密。写入超时后应先确认设备状态再决定是否重试。
+
+`logcat` 默认读取最近 100 行，可用 `--lines=N` 或 `--duration=5s` 指定行数或采集时间。
+按包名过滤时在采集开始前解析一次主进程 PID。`crash` 读取全机崩溃日志。
+Shell、内存和日志默认最多返回 1 MiB，可用 `--max-bytes` 调至最高 16 MiB。
+截图和单文件拉取要求本机目标文件尚不存在，推送可能覆盖手机端文件。注意保护截图和日志隐私。
+
+`--dry-run` 离线检查参数和别名。`--json` 输出 `sshx.android.v1`，包含设备状态与操作结果。
+审计省略序列号、命令、日志和截图内容。详见 `sshx android --help`。
+
 ## Agent / 脚本模式
 
 `sshx` 不仅面向人类终端，也专为脚本和 AI agent 调用而设计，命令执行路径提供稳定、可被机器解析的契约。

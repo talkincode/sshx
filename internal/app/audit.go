@@ -53,6 +53,8 @@ type auditEvent struct {
 	Arch          string `json:"arch"`
 
 	Mode              string `json:"mode"`
+	AndroidName       string `json:"android_name,omitempty"`
+	AndroidPort       int    `json:"adb_port,omitempty"`
 	ConsolePort       string `json:"console_port,omitempty"`
 	ConsoleName       string `json:"console_name,omitempty"`
 	ConsoleWriteState string `json:"console_write_state,omitempty"`
@@ -728,6 +730,8 @@ func expandHome(path string) (string, error) {
 
 func auditAction(config *sshclient.Config) string {
 	switch config.Mode {
+	case "android":
+		return config.AndroidAction
 	case "console":
 		return config.ConsoleAction
 	case "ros":
@@ -823,6 +827,10 @@ func auditWouldWriteLocalState(config *sshclient.Config) bool {
 }
 
 func auditLocalManagementEffects(config *sshclient.Config) (execution.Risk, execution.Effects, bool) {
+	if config.Mode == "android" {
+		risk, effects := androidEffects(config.AndroidAction)
+		return risk, effects, true
+	}
 	if config.Mode == "console" && auditWouldMutateRemote(config) {
 		return execution.RiskMutation, execution.Effects{RemoteWrite: true}, true
 	}
@@ -831,6 +839,9 @@ func auditLocalManagementEffects(config *sshclient.Config) (execution.Risk, exec
 
 func auditWouldMutateRemote(config *sshclient.Config) bool {
 	switch config.Mode {
+	case "android":
+		_, effects := androidEffects(config.AndroidAction)
+		return effects.RemoteWrite
 	case "console":
 		return config.HostAlias != "" && (config.ConsoleAction == "open" || config.ConsoleAction == "request")
 	case "ros":

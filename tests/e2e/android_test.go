@@ -1,0 +1,96 @@
+//go:build linux || darwin
+
+package e2e
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestAndroidLocalADB(t *testing.T) {
+	home := t.TempDir()
+	bin := filepath.Join(home, "adb")
+	const stub = `#!/bin/sh
+set -eu
+test -z "${ANDROID_SERIAL:-}${ADB_SERVER_SOCKET:-}${ANDROID_ADB_SERVER_PORT:-}"
+test "$1" = "-P" && test "$2" = 5501 || exit 86
+shift 2
+echo call >> "$HOME/calls"
+if [ "$1" = devices ]; then
+ printf 'List of devices attached\nTEST_ID device product:board model:Phone transport_id:7\nOTHER device model:Tablet\n'
+ exit 0
+fi
+test "$1" = -s && test "$2" = TEST_ID || exit 87
+shift 2
+case "$1" in
+ shell)
+  case "$4" in
+   sh) printf 'PRIVATE_REPLY'; printf 'PRIVATE_DIAGNOSTIC' >&2; exit 7;;
+   pidof) echo 111;;
+   cmd) echo 'com.example.app/.MainActivity';;
+   am) echo 'Status: ok';;
+   test) exit 0;;
+   *) printf 'M\nPhone\nboard\n15\n35\narm64-v8a\npatch\n';;
+  esac;;
+ install) test "$2" = -R; echo Success; echo 'Install command complete in 30 ms';;
+ exec-out) printf 'not a PNG';;
+ pull) printf 'partial' >"$3";exit 8;;
+ logcat) test "$4" = '--pid=111';echo PACKAGE_LOG;;
+ *) exit 91;;
+esac
+`
+	require.NoError(t, os.WriteFile(bin, []byte(stub), 0700)) // #nosec G306 -- executable test fixture in a private directory
+	env := map[string]string{"PATH": home, "ANDROID_SERIAL": "OTHER", "ADB_SERVER_SOCKET": "tcp:example.com:5555", "ANDROID_ADB_SERVER_PORT": "1234", "SSHX_NO_AUDIT": "false"}
+	run := func(kind string, args ...string) map[string]any {
+		t.Helper()
+		res := runSSHX(t, home, append([]string{"android", "--json"}, args...), env)
+		var d map[string]any
+		require.NoError(t, json.Unmarshal([]byte(res.stdout), &d), res.stderr+res.stdout)
+		require.Equal(t, "sshx.android.v1", d["schema_version"])
+		require.Equal(t, kind == "", res.exitCode == 0, res.stdout+res.stderr)
+		if kind != "" {
+			require.Equal(t, kind, d["error_kind"], res.stdout)
+		}
+		return d
+	}
+	run("", "add", "phone", "--adb-port=5501", "--serial=TEST_ID", "--dry-run")
+	require.NoFileExists(t, filepath.Join(home, "calls"))
+	require.NoDirExists(t, filepath.Join(home, ".sshx", "audit"))
+	run("", "add", "phone", "--adb-port=5501", "--serial=TEST_ID")
+	run("config", "info", "phone", "--adb-port=5050")
+	run("not_found", "info", "--serial=UNKNOWN", "--adb-port=5501")
+	require.Equal(t, float64(5501), run("", "info", "phone")["adb_port"])
+	shell := run("adb_exit", "shell", "phone", "--", "printf PRIVATE_COMMAND")
+	require.Equal(t, "PRIVATE_REPLY", shell["stdout"])
+	require.Equal(t, "PRIVATE_DIAGNOSTIC", shell["stderr"])
+	require.Equal(t, float64(7), shell["exit_code"])
+	run("", "launch", "phone", "com.example.app")
+	require.Equal(t, float64(111), run("", "logcat", "phone", "--package=com.example.app")["pid"])
+	require.NoError(t, os.WriteFile(filepath.Join(home, "sample.apk"), []byte("test"), 0600))
+	run("", "install", "phone", "sample.apk")
+	run("protocol", "screenshot", "phone", "--output=screen.png")
+	require.NoFileExists(t, filepath.Join(home, "screen.png"))
+	run("adb_exit", "pull", "phone", "/data/local/tmp/check", "output")
+	require.NoFileExists(t, filepath.Join(home, "output"))
+	require.NoError(t, os.Remove(bin))
+	run("", "info", "phone", "--dry-run")
+	run("", "remove", "phone")
+	files, err := filepath.Glob(filepath.Join(home, ".sshx", "audit", "*.jsonl"))
+	require.NoError(t, err)
+	require.NotEmpty(t, files)
+	var audit strings.Builder
+	for _, name := range files {
+		data, readErr := os.ReadFile(name) // #nosec G304 -- isolated test audit
+		require.NoError(t, readErr)
+		audit.Write(data)
+	}
+	require.Contains(t, audit.String(), `"android_name":"phone"`)
+	require.Contains(t, audit.String(), `"remote_write":true`)
+	require.NotContains(t, audit.String(), "TEST_ID")
+	require.NotContains(t, audit.String(), "PRIVATE_")
+}
