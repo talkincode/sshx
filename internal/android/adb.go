@@ -167,11 +167,18 @@ func localEnv() []string {
 }
 
 func (c Client) run(ctx context.Context, limit int, args ...string) (Output, error) {
+	return c.runWithInput(ctx, limit, nil, args...)
+}
+
+func (c Client) runWithInput(ctx context.Context, limit int, input []byte, args ...string) (Output, error) {
 	if c.Port != 0 {
 		args = append([]string{"-P", strconv.Itoa(c.Port)}, args...)
 	}
 	cmd := exec.CommandContext(ctx, c.Path, args...) // #nosec G204 -- platform-tools executable, distinct argv, no host shell
 	cmd.Env = localEnv()
+	if input != nil {
+		cmd.Stdin = bytes.NewReader(input)
+	}
 	cmd.WaitDelay = time.Second
 	out, diag := &capture{limit: limit}, &capture{limit: 64 << 10}
 	cmd.Stdout, cmd.Stderr = out, diag

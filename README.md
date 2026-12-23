@@ -390,6 +390,40 @@ device file. Treat screenshots and logs as private.
 `sshx.android.v1` with device state and action-specific output. Audit omits
 serial numbers, commands, logs and screenshot data. See `sshx android --help`.
 
+### Android UI automation
+
+On Android 8+ each command runs a temporary helper through local ADB. It
+requires shell UI automation support. No APK, root or keyboard changes are
+needed. Use an unlocked device and run one action at a time.
+
+```bash
+sshx android ui phone --package=com.example.app --json
+sshx android tap phone --package=com.example.app --id=message
+printf '%s' 'Hello 世界' | sshx android input phone --package=com.example.app --id=message --stdin
+sshx android tap phone --package=com.example.app --text=Send
+sshx android wait phone --package=com.example.app --id=status --text=Sent --timeout=10s
+sshx android swipe phone --package=com.example.app --direction=up --duration=350ms
+```
+
+- `ui` prints an indented accessibility tree. With `--json`, read `ui.nodes`
+  in preorder. Each node has an index, parent (root is -1), depth, bounds
+  in screen pixels, labels and flags. Trees can contain private information.
+  Custom rendering may expose no controls. Password nodes omit their labels.
+- Combine exact `--id` (short or full), `--text`, `--desc` and `--class`.
+  A selector tap uses the unique visible match or its clickable parent.
+  Coordinate alternatives include `tap phone 300 600` and
+  `swipe phone 400 1500 400 500`. Directions describe finger movement.
+  `--package` checks the active window before acting. Avoid coordinate
+  gestures during transitions or when an overlay covers the app.
+- `input` replaces the entire value of a unique editable control, defaulting
+  to the focused field. Use `--text=VALUE`, `--clear` or `--stdin` (UTF-8,
+  16 KiB maximum, preserves newlines). Password fields are refused.
+- Confirm changes with `wait` (10s timeout, `--interval=250ms`). Use
+  `--state=present`, `gone`, `enabled`, `disabled`, `focused`, `checked`,
+  `unchecked` or `selected`. A package alone waits for foreground presence.
+  A package mismatch or missing window never counts as a control disappearing.
+  A timed-out action may already have run. Read back before retrying.
+
 ## Agent / Scripting Mode
 
 `sshx` is designed to be driven by scripts and AI agents, not just humans. The

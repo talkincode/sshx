@@ -29,6 +29,23 @@ test "$1" = -s && test "$2" = TEST_ID || exit 87
 shift 2
 case "$1" in
  shell)
+  if [ "$3" != "-n" ]; then
+   test "$2" = -T
+   case "$3" in *PRIVATE*) exit 88;; esac
+   /bin/cat >"$HOME/request"
+   case "$3" in *SshxUi*) ;; *) exit 89;; esac
+   if /usr/bin/grep -aq '"action":"input"' "$HOME/request"; then
+    /usr/bin/grep -aq '"value":"PRIVATE_INPUT"' "$HOME/request"
+    echo '{"version":1,"bounds":[1,2,3,4]}'
+   elif /usr/bin/grep -aq '"action":"wait"' "$HOME/request"; then
+    echo '{"version":1,"attempts":3,"state":"gone","matches":0}'
+   elif /usr/bin/grep -aq '"action":"ui"' "$HOME/request"; then
+    echo '{"version":1,"nodes":[{"index":0,"parent":-1,"text":"PRIVATE_TREE"}]}'
+   else
+    echo '{"version":1,"error":"no_match"}'
+   fi
+   exit 0
+  fi
   case "$4" in
    sh) printf 'PRIVATE_REPLY'; printf 'PRIVATE_DIAGNOSTIC' >&2; exit 7;;
    pidof) echo 111;;
@@ -59,6 +76,7 @@ esac
 		return d
 	}
 	run("", "add", "phone", "--adb-port=5501", "--serial=TEST_ID", "--dry-run")
+	run("", "input", "--serial=TEST_ID", "--adb-port=5501", "--stdin", "--dry-run")
 	require.NoFileExists(t, filepath.Join(home, "calls"))
 	require.NoDirExists(t, filepath.Join(home, ".sshx", "audit"))
 	run("", "add", "phone", "--adb-port=5501", "--serial=TEST_ID")
@@ -70,6 +88,13 @@ esac
 	require.Equal(t, "PRIVATE_DIAGNOSTIC", shell["stderr"])
 	require.Equal(t, float64(7), shell["exit_code"])
 	run("", "launch", "phone", "com.example.app")
+	require.Contains(t, run("", "ui", "phone"), "ui")
+	require.Contains(t, run("", "wait", "phone", "--state=gone", "--text=PRIVATE_QUERY"), "ui")
+	input := run("", "input", "phone", "--text=PRIVATE_INPUT", "--id=PRIVATE_ID")
+	raw, marshalErr := json.Marshal(input)
+	require.NoError(t, marshalErr)
+	require.NotContains(t, string(raw), "PRIVATE_")
+	run("no_match", "tap", "phone", "--desc=PRIVATE_DESC")
 	require.Equal(t, float64(111), run("", "logcat", "phone", "--package=com.example.app")["pid"])
 	require.NoError(t, os.WriteFile(filepath.Join(home, "sample.apk"), []byte("test"), 0600))
 	run("", "install", "phone", "sample.apk")

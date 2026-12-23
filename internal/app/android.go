@@ -18,7 +18,7 @@ import (
 
 func isAndroidAction(action string) bool {
 	switch action {
-	case "doctor", "list", "add", "remove", "info", "shell", "install", "launch", "logcat", "crash", "battery", "memory", "screenshot", "push", "pull":
+	case "doctor", "list", "add", "remove", "info", "shell", "install", "launch", "logcat", "crash", "battery", "memory", "screenshot", "push", "pull", "ui", "tap", "input", "swipe", "wait":
 		return true
 	}
 	return false
@@ -28,6 +28,7 @@ var androidPackage = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-
 
 type androidCommand struct {
 	android.Operation
+	Stdin, Clear bool
 	Name, Serial string
 	Port         int
 	Timeout      time.Duration
@@ -46,6 +47,16 @@ func parseAndroid(args []string) (androidCommand, error) {
 		}
 		switch a {
 		case "--json", "--quiet", "--no-notices", "--no-audit", "--dry-run":
+			continue
+		case "--stdin", "--clear":
+			flag := &c.Stdin
+			if a == "--clear" {
+				flag = &c.Clear
+			}
+			if *flag {
+				return c, errors.New("duplicate input option")
+			}
+			*flag = true
 			continue
 		case "--replace":
 			if c.Replace {
@@ -70,6 +81,9 @@ func parseAndroid(args []string) (androidCommand, error) {
 	}
 	c.Action, words = words[0], words[1:]
 	take := func(k string) string { v := opts[k]; delete(opts, k); return v }
+	if (c.Stdin || c.Clear) && c.Action != "input" {
+		return c, errors.New("--stdin and --clear require input")
+	}
 	if c.Replace && c.Action != "install" {
 		return c, errors.New("--replace requires install")
 	}
@@ -110,6 +124,14 @@ func parseAndroid(args []string) (androidCommand, error) {
 		}
 	}
 	switch c.Action {
+	case "ui", "tap", "input", "swipe", "wait":
+		if c.Action == "wait" && !explicitTimeout {
+			c.Timeout = 10 * time.Second
+		}
+		if err := parseAndroidUI(&c, words, take); err != nil {
+			return c, err
+		}
+		words = nil
 	case "add":
 		if c.Serial == "" {
 			return c, errors.New("add requires NAME --serial=SERIAL")
@@ -215,7 +237,7 @@ func androidEffects(action string) (execution.Risk, execution.Effects) {
 			return execution.RiskDestructive, e
 		}
 		return execution.RiskMutation, e
-	case "install", "launch", "push", "shell":
+	case "install", "launch", "push", "shell", "input", "tap", "swipe":
 		e.RemoteWrite = true
 		e.Unknown = action == "shell"
 	}
@@ -321,6 +343,15 @@ func executeAndroid(ctx context.Context, cmd androidCommand, r *androidReply) er
 	if !r.DryRun {
 		opCtx, cancel := context.WithTimeout(ctx, cmd.Timeout)
 		defer cancel()
+		if cmd.Stdin {
+			if st, statErr := os.Stdin.Stat(); statErr != nil || st.Mode()&os.ModeCharDevice != 0 {
+				return errors.New("--stdin requires a pipe or file")
+			}
+			cmd.UI.Value, err = readAndroidStdin(opCtx, os.Stdin)
+			if err != nil {
+				return err
+			}
+		}
 		client, locateErr := android.Locate()
 		if locateErr != nil {
 			return locateErr
@@ -449,6 +480,11 @@ func handleAndroid(c *sshclient.Config, audit *auditRecorder, args []string) err
 		if r.Hint != "" {
 			fmt.Println(r.Hint)
 		}
+	} else if r.UI != nil {
+		if cmd.Action == "ui" {
+			return printAndroidTree(os.Stdout, r.UI.Nodes)
+		}
+		return encodeJSON(r.UI)
 	} else if r.Info != nil {
 		return encodeJSON(r.Info)
 	} else if r.Path != "" {

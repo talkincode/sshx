@@ -18,6 +18,7 @@ import (
 const DefaultLimit = 1 << 20
 
 type Operation struct {
+	UI           *UIRequest
 	Action       string
 	Args         []string
 	Package      string
@@ -28,6 +29,7 @@ type Operation struct {
 }
 
 type Result struct {
+	UI        *UIResult         `json:"ui,omitempty"`
 	Info      map[string]string `json:"info,omitempty"`
 	Stdout    string            `json:"stdout,omitempty"`
 	Stderr    string            `json:"stderr,omitempty"`
@@ -191,6 +193,8 @@ func Quote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") +
 
 func (c Client) Execute(ctx context.Context, op Operation, r *Result) error {
 	switch op.Action {
+	case "ui", "tap", "input", "wait", "swipe":
+		return c.executeUI(ctx, op, r)
 	case "info":
 		return c.info(ctx, r)
 	case "launch":
