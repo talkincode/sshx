@@ -13,6 +13,8 @@ renaming, or changing the meaning of a field, flag, exit code, or
 | --- | --- | --- |
 | Request schema | `sshx.request.v1` | `sshx run` request envelope |
 | Run result schema | `sshx.result.v1` | Single-target run; compatibility command JSON retains its legacy fields |
+| Serial console | `sshx.console.v1` | [Device results](execution-contract.md#device-results) plus transport, byte counts and write state |
+| Android | `sshx.android.v1` | [Device results](execution-contract.md#device-results) plus ADB device and action-specific output |
 | Plan schema | `sshx.plan.v1` | Nested in existing previews; does not replace `sshx.request.v1` |
 | Event schema | `sshx.event.v1` | JSONL `run_started` / `target_started` / `target_finished` / `run_finished` |
 | Host inventory | `sshx.hosts.v1` | `--host-list` and host mutation/test JSON |

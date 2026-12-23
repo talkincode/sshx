@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/talkincode/sshx/internal/console"
+	"github.com/talkincode/sshx/internal/execution"
 	"github.com/talkincode/sshx/internal/sshclient"
 	"golang.org/x/term"
 )
@@ -189,16 +190,10 @@ type consoleAlias struct {
 }
 
 type consoleReply struct {
+	deviceReply
 	Transport  string           `json:"transport,omitempty"`
 	SSHHost    string           `json:"ssh_host,omitempty"`
 	Via        string           `json:"via,omitempty"`
-	Schema     string           `json:"schema_version"`
-	ID         string           `json:"execution_id"`
-	Action     string           `json:"action"`
-	Success    bool             `json:"success"`
-	ErrorKind  string           `json:"error_kind,omitempty"`
-	Error      string           `json:"error,omitempty"`
-	DryRun     bool             `json:"dry_run"`
 	Profile    *console.Profile `json:"profile,omitempty"`
 	Ports      *[]console.Port  `json:"ports,omitempty"`
 	Aliases    []consoleAlias   `json:"aliases,omitempty"`
@@ -215,6 +210,9 @@ type consoleReply struct {
 
 func runSSHConsole(c *sshclient.Config, audit *auditRecorder, s *Settings, p *console.Profile, op console.Operation, r *consoleReply) ([]console.Port, error) {
 	r.Transport, r.SSHHost = "ssh", p.On
+	if op.Action == "request" || op.Action == "open" {
+		r.Risk, r.Effects = execution.RiskMutation, execution.Effects{RemoteWrite: true}
+	}
 	if audit != nil {
 		audit.event.HostInput = p.On
 	}
@@ -233,6 +231,7 @@ func runSSHConsole(c *sshclient.Config, audit *auditRecorder, s *Settings, p *co
 	if r.DryRun {
 		return nil, nil
 	}
+	r.Phase = execution.PhaseConnect
 	inheritJumpPassword(c)
 	client, err := sshclient.NewSSHClient(c)
 	if err != nil {
@@ -246,10 +245,14 @@ func runSSHConsole(c *sshclient.Config, audit *auditRecorder, s *Settings, p *co
 	if err = client.Connect(); err != nil {
 		return nil, err
 	}
+	if op.Action == "list" {
+		r.dispatch(execution.PhaseExecute)
+	}
 	return client.SerialConsole(p, op, &r.Result)
 }
 
 func executeConsole(c *sshclient.Config, audit *auditRecorder, cmd consoleCommand, r *consoleReply) error {
+	r.Phase = execution.PhaseResolve
 	s, err := LoadSettings()
 	if err != nil {
 		return err
@@ -277,6 +280,7 @@ func executeConsole(c *sshclient.Config, audit *auditRecorder, cmd consoleComman
 			return nil
 		}
 		s.Consoles = slices.Delete(s.Consoles, idx, idx+1)
+		r.dispatch(execution.PhasePersist)
 		return SaveSettings(s)
 	}
 	if cmd.Baud != 0 {
@@ -298,6 +302,9 @@ func executeConsole(c *sshclient.Config, audit *auditRecorder, cmd consoleComman
 	if p.On != "" {
 		ports, err = runSSHConsole(c, audit, s, &p, cmd.Operation, r)
 	} else if !r.DryRun {
+		if cmd.Action == "list" {
+			r.dispatch(execution.PhaseExecute)
+		}
 		ports, err = console.Discover(c.Context)
 		if err == nil && cmd.Action != "list" {
 			_, err = p.Select(ports, cmd.Action)
@@ -332,6 +339,7 @@ func executeConsole(c *sshclient.Config, audit *auditRecorder, cmd consoleComman
 	}
 	if cmd.Action == "add" && err == nil && !r.DryRun {
 		s.Consoles = append(s.Consoles, p)
+		r.dispatch(execution.PhasePersist)
 		return SaveSettings(s)
 	}
 	if r.Format == "text" && !utf8.Valid(r.Data) {
@@ -379,8 +387,26 @@ func consoleError(err error, r *consoleReply) string {
 	}
 }
 
+// Bytes or a positive open acknowledge the corresponding exchange. Losing
+// the write acknowledgement still leaves execution unknown.
+func (r *consoleReply) observeExchange(hasMatch bool, err error) {
+	if r.Opened || r.WriteUncertain {
+		r.dispatch(execution.PhaseExecute)
+		if !r.WriteUncertain && (r.Sent > 0 || r.Received > 0 || r.Action != "request") {
+			yes := true
+			r.Executed = &yes
+			if err != nil && (r.Sent > 0 || r.Received > 0) {
+				r.Completion = execution.CompletionPartial
+			}
+		}
+	}
+	if hasMatch {
+		r.observeCondition("serial_match", r.Matched, r.Action == "request")
+	}
+}
+
 func handleConsole(c *sshclient.Config, audit *auditRecorder, args []string) error {
-	r := consoleReply{Schema: "sshx.console.v1", ID: c.ExecutionID, Action: c.ConsoleAction, DryRun: c.DryRun}
+	r := consoleReply{deviceReply: newDeviceReply(c, "sshx.console.v1", c.ConsoleAction)}
 	cmd, err := parseConsole(args, c.JSONOutput)
 	if err == nil {
 		err = executeConsole(c, audit, cmd, &r)
@@ -407,13 +433,11 @@ func handleConsole(c *sshclient.Config, audit *auditRecorder, args []string) err
 			audit.event.ConsolePort = r.Profile.Port.Path
 		}
 	}
-	r.Success = err == nil
 	if err != nil {
 		r.ErrorKind = consoleError(err, &r)
-		r.Error = err.Error()
-		c.ReportedErrorKind = r.ErrorKind
-		c.ReportedError = r.Error
 	}
+	r.observeExchange(len(cmd.Match) > 0, err)
+	r.finish(c, audit, err)
 	if c.JSONOutput || c.DryRun {
 		if outputErr := encodeJSON(r); outputErr != nil {
 			return outputErr

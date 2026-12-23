@@ -2,14 +2,15 @@
 
 > **SSH is the channel. X is execution.**
 
-`sshx` is an agent-native remote host execution tool. It uses SSH/SFTP to reach existing hosts and brings target resolution, execution preview, safety checks, command and file actions, structured results, and audit evidence into one CLI invocation.
-
-It keeps the operating model simple: one command opens one connection, performs one explicit action, returns a decidable result, writes a local audit event, and exits. Nothing needs to be installed on the remote host and no long-running control plane is introduced.
+`sshx` is an **Agent-Native Execution Toolkit for Hosts and Devices**.
+Use SSH/SFTP for hosts, a local serial port or Serial over SSH for hardware,
+and local ADB for Android. Local serial and ADB operations work without an SSH host.
 
 The documentation starts in English by default. Use the language switch in the top navigation bar to open the matching Chinese page.
 
 ## What SSHX Is Good At
 
+- Discover hardware with `sshx console list --json` and Android devices with `sshx android list --json`. Read the [device result contract](execution-contract.md#device-results).
 - Run a remote command with predictable stdout, stderr, and exit-code behavior.
 - Save sudo passwords in the operating system keyring instead of plaintext files.
 - Use short host names from `~/.sshx/settings.json` instead of repeating IP, port, user, and key paths.
@@ -23,7 +24,7 @@ The documentation starts in English by default. Use the language switch in the t
 
 ## Mental Model
 
-Think of `sshx` as a remote execution primitive in an agent's toolbox, not a desired-state or workflow orchestration platform. `sshx login` is a narrow human escape hatch, not an OpenSSH replacement.
+Start with the target. Choose the channel that can reach it. Check the operation result and any explicit verification before retrying a write.
 
 ```text
 agent, automation, or human operator
@@ -35,10 +36,9 @@ agent contract: CLI / JSON / exit code / dry-run
 X execution: target / safety / action / audit
         |
         v
-SSH channel: auth / host key / SSH exec / SFTP
-        |
-        v
-remote host
+SSH/SFTP       Serial (local or over SSH)     Local ADB
+    |                     |                       |
+   Host                Hardware                Android
 ```
 
 ## Common First Commands

@@ -29,6 +29,8 @@ type Operation struct {
 }
 
 type Result struct {
+	Dispatched bool `json:"-"`
+
 	UI        *UIResult         `json:"ui,omitempty"`
 	Info      map[string]string `json:"info,omitempty"`
 	Stdout    string            `json:"stdout,omitempty"`
@@ -192,6 +194,7 @@ func (c Client) save(ctx context.Context, op Operation, r *Result) (err error) {
 func Quote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
 
 func (c Client) Execute(ctx context.Context, op Operation, r *Result) error {
+	c.dispatched = &r.Dispatched
 	switch op.Action {
 	case "ui", "tap", "input", "wait", "swipe":
 		return c.executeUI(ctx, op, r)

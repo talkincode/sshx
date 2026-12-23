@@ -129,6 +129,7 @@ func TestConsoleOverSSH(t *testing.T) {
 	require.Equal(t, "HELLO\r", <-rx)
 	require.Equal(t, "03000000ff000a", d["data"])
 	require.Equal(t, "sent", d["write_state"])
+	assertDeviceLifecycle(t, d, "succeeded", "completed", true, "unknown", "unsupported", "written")
 	require.Equal(t, float64(6), d["bytes_sent"])
 	require.Equal(t, float64(7), d["bytes_received"])
 	require.Greater(t, f.jump.directHits.Load(), int64(0))
@@ -143,6 +144,7 @@ func TestConsoleOverSSH(t *testing.T) {
 		require.NoError(t, readErr)
 		logs.Write(b)
 	}
+	assertDeviceAudit(t, logs.String(), d)
 	require.Contains(t, logs.String(), `"remote_write":true`)
 	require.Contains(t, logs.String(), `"host_input":"lab"`)
 	require.NotContains(t, logs.String(), "HELLO")
@@ -183,6 +185,7 @@ func TestConsoleLostWriteAck(t *testing.T) {
 	})
 	d := f.run(t, "disconnected", "request", "--on=lab", "--serial=/dev/ttyUSB0", "--send=ONCE", "--read-bytes=1")
 	require.Equal(t, "unknown", d["write_state"])
+	assertDeviceLifecycle(t, d, "failed", "unknown", nil, "unknown", "unsupported", "written")
 	require.Equal(t, int64(1), f.target.connections.Load())
 }
 

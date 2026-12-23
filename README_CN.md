@@ -11,7 +11,7 @@ $$\   $$ |$$\   $$ |$$ |  $$ |$$  /\$$\
  \______/  \______/ \__|  \__|\__|  \__|
 
 
-面向 Agent 的远程主机执行工具
+面向智能体的主机与设备执行工具集
 ```
 
 <div align="center">
@@ -46,16 +46,23 @@ $$\   $$ |$$\   $$ |$$ |  $$ |$$  /\$$\
 
 > **SSH 是通道，X 代表执行。**
 
-`sshx` 是一个**面向 Agent 的远程主机执行工具**。它通过 SSH/SFTP 连接现有主机，把目标解析、执行预览、安全检查、命令与文件动作、结构化结果和审计留痕收敛到一次 CLI 调用中。
+`sshx` 是**面向智能体的主机与设备执行工具集**。通过 SSH/SFTP 操作主机，通过本地串口或 Serial over SSH 调试硬件，通过本机 ADB 操作 Android 设备。本地串口和 ADB 可以独立使用，无需配置 SSH 主机。
 
-## 为什么你需要它？
+## 选择目标
 
-Agent 需要的不是另一个交互式 SSH shell，而是一份稳定、可组合、能解释副作用的远程执行契约。`sshx` 用命名主机减少参数拼装，用 JSON、退出码和错误分类减少文本猜测，用 dry-run、安全护栏、系统密钥链或显式本地保险库、host-key 校验和本地审计降低误操作与凭据风险。
+| 目标 | 起步命令 | 关注结果 |
+| --- | --- | --- |
+| 已配置的主机 | `sshx run --target=web --json -- "uname -s"` | 退出状态和标准输出 |
+| 本地串口 | `sshx console list --json` | 可用端口和 USB 身份 |
+| 已配置主机上的串口 | `sshx console list --on=lab --json` | SSH 主机和连接的端口 |
+| Android 设备 | `sshx android list --json` | ADB 服务、设备身份和授权状态 |
 
-它保持单二进制、单次调用、无远端驻留组件：**让 Agent 通过 SSH，高效、安全、可审计地在远程主机上完成任务。** 人类运维者也使用同一套命令、预览与审计语义进行监督和排障。
+执行前用 `--dry-run` 预览。执行后结合 `completion`、`executed`、`verification` 和各通道的专用结果判断下一步。例如，点击成功说明 Android 接受了动作，界面是否按预期变化可用 `android wait` 回读。详见[执行契约](docs/zh/execution-contract.md#设备执行结果)。
 
 ## 项目结构
 
+- `internal/execution` 定义公共执行元数据与主机运行契约。
+- `internal/console` 和 `internal/android` 分别实现串口与 ADB 操作。
 - `cmd/sshx`: 主二进制入口点，负责命令行参数解析和密码管理功能。
 - `internal/sshclient`: 核心 SSH/SFTP/脚本执行逻辑和命令安全验证。
 - `internal/app`: CLI 命令路由、主机配置管理和密码管理。
@@ -73,7 +80,7 @@ Agent 需要的不是另一个交互式 SSH shell，而是一份稳定、可组�
 9. 单次主机环境探测：内置系统/网络能力，应用级插件归 sshx 本地运行目录管理，
    支持摘要信任和有有效期的观察快照。
 10. 受控单文件 apply：哈希前置条件、备份和原子替换。
-11. 内置 stdio MCP server（`sshx mcp`）：以 Model Context Protocol 工具形式暴露同一套执行契约、安全门禁与审计留痕。
+11. 内置 stdio MCP 服务提供部分主机操作。串口与 Android 操作使用 CLI。
 12. 人类专用的 `sshx login`：登录已配置主机，可选 `--sudo` 进入特权壳。不属于 Agent/MCP 契约。
 13. 源地址绑定（`--bind=<ip|iface>`），对齐 OpenSSH `-b` / `BindAddress` / `BindInterface`。
 14. 会话内跳板（`via` / `--via=`）：嵌套 SSH 进入私网目标，每跳独立信任与审计，不在本机开隧道。

@@ -12,6 +12,8 @@ flag、退出码、`error_kind` 的含义，都是破坏性变更。
 | --- | --- | --- |
 | 请求 schema | `sshx.request.v1` | `sshx run` 请求信封 |
 | Run 结果 schema | `sshx.result.v1` | 单目标 run；兼容命令 JSON 保留原字段 |
+| 串口 | `sshx.console.v1` | [设备执行结果](execution-contract.md#设备执行结果)及传输通道、收发字节数和写入状态 |
+| Android | `sshx.android.v1` | [设备执行结果](execution-contract.md#设备执行结果)及 ADB 设备和动作专用输出 |
 | 计划 schema | `sshx.plan.v1` | 嵌套在原预览中，不替换 `sshx.request.v1` |
 | 事件 schema | `sshx.event.v1` | JSONL `run_started` / `target_started` / `target_finished` / `run_finished` |
 | 主机清单 | `sshx.hosts.v1` | `--host-list` 以及主机增删改/探测 JSON |

@@ -10,10 +10,12 @@ Module: `github.com/talkincode/sshx` · Language: Go 1.26.12 · License: MIT
 
 ## 1. Mission
 
-`sshx` is an **agent-native remote host execution tool over SSH**. SSH/SFTP is
-the trusted transport; execution is the product. It turns an agent's intent
-into a one-shot remote operation whose target and side effects are explicit,
-whose result is machine-decidable, and whose security context is auditable:
+`sshx` is an **Agent-Native Execution Toolkit for Hosts and Devices**.
+Use SSH/SFTP for hosts, a local serial port or Serial over SSH for hardware,
+and local ADB for Android. Local serial and ADB operations work without an SSH host.
+
+Share execution evidence across transports. Keep target resolution, trust
+checks and verification specific to each channel.
 
 > SSH is the channel. X is execution.
 

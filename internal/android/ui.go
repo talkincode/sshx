@@ -165,6 +165,13 @@ func (c Client) executeUI(ctx context.Context, op Operation, r *Result) error {
 	if err != nil {
 		return err
 	}
-	r.UI, err = decodeUI(op.Action, out.Data)
-	return err
+	result, err := decodeUI(op.Action, out.Data)
+	if err != nil {
+		return err
+	}
+	if op.Action == "wait" && (result.State != op.UI.State || *result.Matches < 0 || (result.State == "gone") != (*result.Matches == 0)) {
+		return Fail("protocol", "UI response does not confirm the requested condition")
+	}
+	r.UI = result
+	return nil
 }

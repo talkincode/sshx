@@ -131,6 +131,26 @@ exec 请求尝试后的超时、取消或断连，不能仅因 start 确认丢�
 | 准入后 `timeout` / `cancelled` | 副作用可能部分完成/未知；传输可重试不等于变更可重试 |
 | 成功执行后审计写入失败 | 单独恢复审计投递，不重复变更来补日志 |
 
+## 设备执行结果
+
+`console`、`android` 保留各自的 v1 JSON 结构，并与单目标 `run` 共用
+`execution_id`、`risk`、`effects`、`status`、`phase`、`completion`、
+`executed`、`change_state`、`verified`、`verification`、起止时间和
+`execution_fingerprint`。指纹只覆盖公共证据。通过 `audit_status` 判断审计
+是否已写入（`written`）、写入失败（`failed`）或未启用（`disabled`）。
+
+| 观察结果 | 如何判断 |
+| --- | --- |
+| `--dry-run` 预览成功 | 动作已跳过，`completion=not_started`、`executed=false`。不访问设备，不写审计。 |
+| `android info` 等普通读取 | `verification=not_required`、`verified=false`，无需额外探测。 |
+| `android tap` 或 `console request` 成功 | 动作已交付，设备状态仍可能为 `change_state=unknown`，需要另行回读。 |
+| `android wait` 或 `console expect` 命中 | `verified=true` 仅证明这次观察满足条件，无法推断是哪次操作导致了变化。 |
+| `console request --until` 命中 | `verification=protocol_verified`、`verified=false`，只确认收到指定标记。 |
+| 串口写入回执丢失 | `write_state=unknown`、`completion=unknown`、`executed=null`，重试前先查设备状态。 |
+| 已确认收发部分字节后失败 | `completion=partial`，结合 `bytes_sent`、`bytes_received` 和 `write_state` 判断。 |
+
+无法确认的条件保持未知。公共后置条件只记录类型和状态，不把界面文本、选择器或串口载荷放进证据和审计。两个设备命令目前都通过 CLI 调用，尚不支持 `--expect-plan` 绑定。
+
 ## 变更保证依赖后端
 
 **Apply：**验证过的 no-op 可以 `unchanged`，无需写入或备份。替换后须看回读/

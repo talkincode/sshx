@@ -998,7 +998,9 @@ Serial Console:
   Remote ports require Linux or macOS, Python 3 and tty access over SSH.
   list defaults to local ports. add stores the host with the alias.
   A saved host cannot be overridden. remove only edits local settings.
+  Check completion, executed, verification and audit_status in JSON.
   If write_state=unknown, verify device state before another request.
+  A request marker confirms protocol matching only (verified=false).
   Use a saved name or --serial=PATH (COMn on Windows) for I/O. USB aliases
   follow a unique serial + interface when available. Others bind by path.
   --baud and --framing override defaults for one call. No flow control.
@@ -1044,6 +1046,8 @@ Android Debug Bridge:
   to 16 KiB of UTF-8 via --stdin. Wait supports --state=present (default),
   gone, enabled, disabled, focused, checked, unchecked or selected.
   Use wait with --package alone to wait until the app is in front.
+  Check completion, executed, verification and audit_status in JSON.
+  A successful wait verifies the current condition only.
 
   Use an alias or --serial=SERIAL. A saved alias pins the local adb server port.
   Use one shell string for a script, multiple arguments for literal words.

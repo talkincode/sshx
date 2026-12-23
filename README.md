@@ -11,7 +11,7 @@ $$\   $$ |$$\   $$ |$$ |  $$ |$$  /\$$\
  \______/  \______/ \__|  \__|\__|  \__|
 
 
-Agent-Native Remote Execution over SSH
+Agent-Native Execution Toolkit for Hosts and Devices
 ```
 
 <div align="center">
@@ -46,16 +46,29 @@ English | [简体中文](./README_CN.md)
 
 > **SSH is the channel. X is execution.**
 
-`sshx` is an **agent-native remote host execution tool**. It uses SSH/SFTP to reach existing hosts and brings target resolution, execution preview, safety checks, command and file actions, structured results, and audit evidence into one CLI invocation.
+`sshx` is an **Agent-Native Execution Toolkit for Hosts and Devices**.
+Use SSH/SFTP for hosts, a local serial port or Serial over SSH for hardware,
+and local ADB for Android. Local serial and ADB operations work without an SSH host.
 
-## Why You Need It?
+## Choose a target
 
-Agents do not need another interactive SSH shell. They need a stable, composable remote execution contract with explicit side effects. `sshx` reduces argument assembly through named hosts, removes text guessing through JSON, exit codes, and error kinds, and lowers operational risk through dry-run plans, safety guardrails, the OS keyring or explicit local vault, host-key verification, and local auditing.
+| Target | First command | What to inspect |
+| --- | --- | --- |
+| Configured host | `sshx run --target=web --json -- "uname -s"` | Exit status and stdout |
+| Local serial port | `sshx console list --json` | Available ports and USB identity |
+| Serial port on a configured host | `sshx console list --on=lab --json` | SSH host and attached ports |
+| Android device | `sshx android list --json` | ADB server, device identity and authorization |
 
-It remains a single binary with one-shot invocations and no resident component on remote hosts: **efficient, secure, and auditable remote execution for agents over SSH.** Human operators use the same command, preview, and audit semantics for supervision and troubleshooting.
+Use `--dry-run` to preview an operation. After execution, check `completion`,
+`executed` and `verification` alongside the channel-specific result. For
+example, a successful tap confirms that Android accepted the action. Use
+`android wait` to check the resulting screen. See the
+[execution contract](docs/execution-contract.md#device-results).
 
 ## Project Structure
 
+- `internal/execution` defines shared execution metadata and the host run contract.
+- `internal/console` and `internal/android` implement serial and ADB operations.
 - `cmd/sshx`: Main binary entry point, responsible for command-line argument parsing and password management features.
 - `internal/sshclient`: Core SSH/SFTP/script execution logic and command security validation.
 - `internal/app`: CLI command routing, host configuration management, and password management.
@@ -73,8 +86,7 @@ It remains a single binary with one-shot invocations and no resident component o
 9. One-shot host inspection with built-in system/network capabilities, local
    sshx-owned plugins, explicit digest trust, and freshness-bounded observations.
 10. Guarded single-file apply: hash precondition, backup, and atomic replace.
-11. Built-in stdio MCP server (`sshx mcp`): the same execution contract, safety
-    gates, and audit trail exposed as Model Context Protocol tools.
+11. The stdio MCP server exposes selected host operations. Serial and Android actions use the CLI.
 12. Human-only `sshx login` onto a named host, with optional `--sudo` privileged
     shell. Not part of the Agent/MCP contract.
 13. Source address binding (`--bind=<ip|iface>`) matching OpenSSH `-b` /

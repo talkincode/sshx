@@ -112,6 +112,10 @@ type Client struct {
 	Port   int
 	Path   string
 	Serial string
+
+	// Set on the value copy inside Execute. Starting the local process can
+	// establish an attempt, never a device acknowledgement.
+	dispatched *bool
 }
 
 func Locate() (Client, error) {
@@ -183,6 +187,9 @@ func (c Client) runWithInput(ctx context.Context, limit int, input []byte, args 
 	out, diag := &capture{limit: limit}, &capture{limit: 64 << 10}
 	cmd.Stdout, cmd.Stderr = out, diag
 	err := cmd.Run()
+	if c.dispatched != nil && cmd.Process != nil {
+		*c.dispatched = true
+	}
 	r := Output{Data: out.buf.Bytes(), Stderr: diag.buf.String(), Truncated: out.truncated || diag.truncated}
 	if cmd.ProcessState != nil {
 		r.ExitCode = cmd.ProcessState.ExitCode()

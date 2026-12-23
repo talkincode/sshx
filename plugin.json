@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "sshx",
-  "version": "0.30.0",
-  "description": "Agent-oriented SSH execution, serial consoles and local Android debugging and UI automation — JSON results, dry-run plans, safety rails, audit trail, MCP server, and an installable Agent skill.",
+  "version": "0.31.0",
+  "description": "Agent-Native Execution Toolkit for Hosts and Devices. Run commands over SSH, use local and remote serial ports, and automate Android via local ADB.",
   "author": {
     "name": "talkincode",
     "url": "https://github.com/talkincode"

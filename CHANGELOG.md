@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-23
+
+### Changed
+
+- Describe SSHX as an agent-native execution toolkit for hosts and devices.
+- Add shared execution and audit evidence to serial and Android v1 results.
+  Distinguish explicit observations from delivery acknowledgements and
+  unconfirmed changes.
+
 ## [0.30.0] - 2026-12-23
 
 ### Added
@@ -1051,7 +1060,8 @@ diagnostics).
 - CI/CD workflow and automated release process
 - Tag creation script
 
-[Unreleased]: https://github.com/talkincode/sshx/compare/v0.30.0...HEAD
+[Unreleased]: https://github.com/talkincode/sshx/compare/v0.31.0...HEAD
+[0.31.0]: https://github.com/talkincode/sshx/compare/v0.30.0...v0.31.0
 [0.30.0]: https://github.com/talkincode/sshx/compare/v0.29.0...v0.30.0
 [0.29.0]: https://github.com/talkincode/sshx/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/talkincode/sshx/compare/v0.27.0...v0.28.0
